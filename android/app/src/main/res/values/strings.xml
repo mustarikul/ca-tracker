@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CA Tracker</string>
+    <string name="widget_articleship_label">Articleship Days Left</string>
+    <string name="widget_articleship_desc">Animated 12-lobe sundial showing days remaining in your ICAB articleship.</string>
+</resources>

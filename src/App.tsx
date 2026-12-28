@@ -1,5 +1,12 @@
-import {useState} from 'react';
-import {Download} from 'lucide-react';
+import {useEffect, useState} from 'react';
+import {
+  BookOpen,
+  CalendarDays,
+  Compass,
+  Download,
+  Settings,
+  Timer,
+} from 'lucide-react';
 import {Pixel8aFrame} from './components/phone/Pixel8aFrame';
 import {FirstRunSetup} from './components/screens/FirstRunSetup';
 import {JourneyScreen} from './components/screens/JourneyScreen';
@@ -10,13 +17,34 @@ import {StudyScreen} from './components/screens/StudyScreen';
 import {WidgetsShowcase} from './components/widgets/WidgetsShowcase';
 import {useTrackerStore} from './store/useTrackerStore';
 import {AppTab} from './types/icab';
+import {
+  computeArticleshipSummary,
+  formatDisplayDate,
+  formatShortDate,
+} from './utils/calculations';
 
-const TOP_LINKS: {id: AppTab; label: string}[] = [
-  {id: 'journey', label: 'Journey'},
-  {id: 'papers', label: 'Papers'},
-  {id: 'sessions', label: 'Sessions'},
-  {id: 'study', label: 'Study'},
-  {id: 'settings', label: 'Settings'},
+declare global {
+  interface Window {
+    CATrackerBridge?: {
+      isAndroidApp?: () => boolean;
+      syncWidget?: (
+        firm: string,
+        dates: string,
+        daysValue: number,
+        daysLabel: string,
+        progressPct: number,
+        statusText: string
+      ) => void;
+    };
+  }
+}
+
+const NAV_ITEMS: {id: AppTab; label: string; icon: typeof Compass}[] = [
+  {id: 'journey', label: 'Journey', icon: Compass},
+  {id: 'papers', label: 'Papers', icon: BookOpen},
+  {id: 'sessions', label: 'Sessions', icon: CalendarDays},
+  {id: 'study', label: 'Study', icon: Timer},
+  {id: 'settings', label: 'Settings', icon: Settings},
 ];
 
 export default function App() {
@@ -24,12 +52,175 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('journey');
   const needsOnboarding = !store.state.articleship.hasCompletedOnboarding;
 
+  const isNativeAndroid =
+    typeof window !== 'undefined' && Boolean(window.CATrackerBridge?.isAndroidApp?.());
+
+  // Sync live articleship state to the native Android Home Screen Sundial widget
+  useEffect(() => {
+    const sync = window.CATrackerBridge?.syncWidget;
+    if (!sync) return;
+    const summary = computeArticleshipSummary(store.state.articleship);
+    const daysVal = summary.status === 'upcoming' ? summary.daysUntilStart : summary.daysLeft;
+    const daysLabel =
+      summary.status === 'completed'
+        ? 'complete'
+        : summary.status === 'upcoming'
+        ? 'to start'
+        : summary.status === 'endedPending'
+        ? 'ended'
+        : 'days left';
+    const dates = `${formatShortDate(store.state.articleship.startDate)} – ${formatDisplayDate(store.state.articleship.endDate)}`;
+    const statusText =
+      summary.status === 'completed'
+        ? 'Completed'
+        : `${Math.round(summary.progressPct)}% elapsed`;
+    try {
+      sync(store.state.articleship.firmName || 'ICAB Articleship', dates, daysVal, daysLabel, summary.progressPct, statusText);
+    } catch {
+      // ignore bridge errors on non-native environments
+    }
+  }, [store.state.articleship]);
+
+  const screenContent = needsOnboarding ? (
+    <FirstRunSetup
+      state={store.state}
+      onComplete={(payload) => {
+        store.completeFirstTimeSetup(payload);
+        setActiveTab('journey');
+      }}
+    />
+  ) : (
+    <>
+      {activeTab === 'journey' && (
+        <JourneyScreen
+          state={store.state}
+          onNavigate={setActiveTab}
+          onUpdateArticleship={store.updateArticleshipDates}
+          onToggleArticleshipConfirm={store.toggleArticleshipConfirm}
+          onUpdateSessionDate={store.updateUpcomingSessionDate}
+          onStartQuickFocus={() => {
+            if (!store.state.focusTimer.running) {
+              store.startPauseFocusTimer();
+            }
+            setActiveTab('study');
+          }}
+        />
+      )}
+
+      {activeTab === 'papers' && (
+        <PapersScreen
+          state={store.state}
+          onToggleChapterPart={store.toggleChapterPart}
+          onTogglePastPaper={store.togglePastPaper}
+          onSetPastPaperTarget={store.setPastPaperTarget}
+          onSetTargetHours={store.setPaperTargetHours}
+          onSetActiveRound={store.setActiveRoundView}
+          onStartRevisionRound={(paperId) => store.startRevisionRound(paperId)}
+          onAddPastPaperSession={store.addPastPaperSession}
+          onRemovePastPaperSession={store.removePastPaperSession}
+        />
+      )}
+
+      {activeTab === 'sessions' && (
+        <SessionsScreen
+          state={store.state}
+          onUpdateSessionDate={store.updateUpcomingSessionDate}
+          onUpsertEntry={store.upsertSessionEntry}
+          onRemoveEntry={store.removeSessionEntry}
+          onAddSession={(name, startDate) => store.addExamSession(name, startDate, false)}
+          onAdvanceToNov2027={store.advanceToNovember2027}
+          onAddImprovement={store.addImprovementPoint}
+          onToggleImprovement={store.toggleImprovementPoint}
+          onDeleteImprovement={store.deleteImprovementPoint}
+        />
+      )}
+
+      {activeTab === 'study' && (
+        <StudyScreen
+          state={store.state}
+          onSetFocusConfig={store.setFocusConfig}
+          onStartPause={store.startPauseFocusTimer}
+          onReset={store.resetFocusTimer}
+          onSaveFocus={store.saveAndResetFocusTimer}
+          onAddLog={store.addStudyLog}
+          onUpdateLog={store.updateStudyLog}
+          onDeleteLog={store.deleteStudyLog}
+        />
+      )}
+
+      {activeTab === 'settings' && (
+        <SettingsScreen
+          state={store.state}
+          onUpdatePersonalInfo={store.updatePersonalInfo}
+          onSetTheme={store.setThemeMode}
+          onSetColorPalette={store.setColorPalette}
+          onSetHaptics={store.setHapticsEnabled}
+          onUpdateReleaseConfig={store.updateReleaseConfig}
+          onToggleVerificationStep={store.toggleVerificationStep}
+          onExport={store.exportJson}
+          onImport={store.importJson}
+          onReopenSetup={store.reopenFirstTimeSetup}
+          onResetAll={store.resetAllData}
+        />
+      )}
+    </>
+  );
+
+  // Full-screen native layout inside the compiled Android APK (no desktop bezel or side preview)
+  if (isNativeAndroid) {
+    return (
+      <div
+        className="relative min-h-screen w-full flex flex-col"
+        style={{backgroundColor: 'var(--m3-surface)', color: 'var(--m3-on-surface)'}}
+      >
+        <div className="flex-1 overflow-y-auto px-4 pt-3 pb-4">{screenContent}</div>
+
+        {!needsOnboarding && (
+          <div className="pointer-events-none fixed bottom-4 left-3 right-3 z-40 flex justify-center">
+            <nav
+              aria-label="Primary navigation"
+              className="pointer-events-auto flex items-center justify-between w-full max-w-md px-1.5 py-1.5 rounded-full shadow-[0_12px_28px_-8px_rgba(0,0,0,0.28)] border backdrop-blur-xl"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--m3-surface-container-highest) 92%, transparent)',
+                borderColor: 'var(--m3-outline-variant)',
+              }}
+            >
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setActiveTab(item.id)}
+                    className={`relative flex-1 h-12 rounded-full flex flex-col items-center justify-center gap-0.5 transition-all motion-spring press-scale ${
+                      active ? 'font-bold' : 'font-medium opacity-75'
+                    }`}
+                    style={{
+                      backgroundColor: active ? 'var(--m3-primary-container)' : 'transparent',
+                      color: active ? 'var(--m3-on-primary-container)' : 'var(--m3-on-surface)',
+                    }}
+                  >
+                    <Icon className={`w-[18px] h-[18px] ${active ? 'stroke-[2.3]' : 'stroke-[1.9]'}`} />
+                    <span className="text-[9.5px] leading-none whitespace-nowrap">
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // Side-by-side preview window in browser (Pixel 8a phone + live home screen widgets)
   return (
     <div
       className="min-h-screen flex flex-col"
       style={{backgroundColor: 'var(--studio-bg)', color: 'var(--m3-on-surface)'}}
     >
-      {/* Clean 3-zone top bar */}
       <header
         className="sticky top-0 z-40 backdrop-blur-xl border-b"
         style={{
@@ -47,7 +238,7 @@ export default function App() {
           </button>
 
           <nav className="hidden md:flex items-center gap-6 text-[14px] font-medium">
-            {TOP_LINKS.map((link) => {
+            {NAV_ITEMS.map((link) => {
               const active = activeTab === link.id;
               return (
                 <button
@@ -83,10 +274,8 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Side-by-Side Preview: Pixel 8a Phone Screen + Live Widgets */}
       <main className="flex-1 max-w-[1360px] w-full mx-auto px-5 sm:px-8 py-7 lg:py-9">
         <div className="grid grid-cols-1 lg:grid-cols-[400px_minmax(0,1fr)] gap-8 lg:gap-12 items-start">
-          {/* Left: Interactive Pixel 8a Phone Screen */}
           <div className="flex flex-col items-center">
             <Pixel8aFrame
               activeTab={activeTab}
@@ -94,90 +283,7 @@ export default function App() {
               focusTimer={store.state.focusTimer}
               hideNav={needsOnboarding}
             >
-              {needsOnboarding ? (
-                <FirstRunSetup
-                  state={store.state}
-                  onComplete={(payload) => {
-                    store.completeFirstTimeSetup(payload);
-                    setActiveTab('journey');
-                  }}
-                />
-              ) : (
-                <>
-                  {activeTab === 'journey' && (
-                    <JourneyScreen
-                      state={store.state}
-                      onNavigate={setActiveTab}
-                      onUpdateArticleship={store.updateArticleshipDates}
-                      onToggleArticleshipConfirm={store.toggleArticleshipConfirm}
-                      onUpdateSessionDate={store.updateUpcomingSessionDate}
-                      onStartQuickFocus={() => {
-                        if (!store.state.focusTimer.running) {
-                          store.startPauseFocusTimer();
-                        }
-                        setActiveTab('study');
-                      }}
-                    />
-                  )}
-
-                  {activeTab === 'papers' && (
-                    <PapersScreen
-                      state={store.state}
-                      onToggleChapterPart={store.toggleChapterPart}
-                      onTogglePastPaper={store.togglePastPaper}
-                      onSetPastPaperTarget={store.setPastPaperTarget}
-                      onSetTargetHours={store.setPaperTargetHours}
-                      onSetActiveRound={store.setActiveRoundView}
-                      onStartRevisionRound={(paperId) => store.startRevisionRound(paperId)}
-                      onAddPastPaperSession={store.addPastPaperSession}
-                      onRemovePastPaperSession={store.removePastPaperSession}
-                    />
-                  )}
-
-                  {activeTab === 'sessions' && (
-                    <SessionsScreen
-                      state={store.state}
-                      onUpdateSessionDate={store.updateUpcomingSessionDate}
-                      onUpsertEntry={store.upsertSessionEntry}
-                      onRemoveEntry={store.removeSessionEntry}
-                      onAddSession={(name, startDate) => store.addExamSession(name, startDate, false)}
-                      onAdvanceToNov2027={store.advanceToNovember2027}
-                      onAddImprovement={store.addImprovementPoint}
-                      onToggleImprovement={store.toggleImprovementPoint}
-                      onDeleteImprovement={store.deleteImprovementPoint}
-                    />
-                  )}
-
-                  {activeTab === 'study' && (
-                    <StudyScreen
-                      state={store.state}
-                      onSetFocusConfig={store.setFocusConfig}
-                      onStartPause={store.startPauseFocusTimer}
-                      onReset={store.resetFocusTimer}
-                      onSaveFocus={store.saveAndResetFocusTimer}
-                      onAddLog={store.addStudyLog}
-                      onUpdateLog={store.updateStudyLog}
-                      onDeleteLog={store.deleteStudyLog}
-                    />
-                  )}
-
-                  {activeTab === 'settings' && (
-                    <SettingsScreen
-                      state={store.state}
-                      onUpdatePersonalInfo={store.updatePersonalInfo}
-                      onSetTheme={store.setThemeMode}
-                      onSetColorPalette={store.setColorPalette}
-                      onSetHaptics={store.setHapticsEnabled}
-                      onUpdateReleaseConfig={store.updateReleaseConfig}
-                      onToggleVerificationStep={store.toggleVerificationStep}
-                      onExport={store.exportJson}
-                      onImport={store.importJson}
-                      onReopenSetup={store.reopenFirstTimeSetup}
-                      onResetAll={store.resetAllData}
-                    />
-                  )}
-                </>
-              )}
+              {screenContent}
             </Pixel8aFrame>
             <p
               className="text-[12px] mt-3.5 text-center"
@@ -187,7 +293,6 @@ export default function App() {
             </p>
           </div>
 
-          {/* Right: Live Synced Home Screen Widgets Showcase */}
           <div className="min-w-0 lg:pt-2">
             <WidgetsShowcase
               state={store.state}
