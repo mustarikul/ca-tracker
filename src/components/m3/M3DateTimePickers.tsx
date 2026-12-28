@@ -1,4 +1,4 @@
-import {useMemo, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {ChevronLeft, ChevronRight, Minus, Plus} from 'lucide-react';
 import {parseLocalDate} from '../../utils/calculations';
 import {PhoneBottomSheet} from './M3Controls';
@@ -47,6 +47,15 @@ export function M3DatePickerSheet({
   const [viewMonth, setViewMonth] = useState(initialDate.getMonth());
   const [selected, setSelected] = useState(value || toIso(initialDate.getFullYear(), initialDate.getMonth(), initialDate.getDate()));
   const [pickingYear, setPickingYear] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const d = value ? parseLocalDate(value) : new Date();
+    setViewYear(d.getFullYear());
+    setViewMonth(d.getMonth());
+    setSelected(value || toIso(d.getFullYear(), d.getMonth(), d.getDate()));
+    setPickingYear(false);
+  }, [open, value]);
 
   const cells = useMemo(() => {
     const firstDay = new Date(viewYear, viewMonth, 1).getDay();
@@ -258,6 +267,14 @@ export function M3TimePickerSheet({
   const [minute, setMinute] = useState(Number.isFinite(mInit) ? mInit : 0);
   const [dialMode, setDialMode] = useState<'hour' | 'minute'>('hour');
 
+  useEffect(() => {
+    if (!open) return;
+    const [h, m] = (value || '08:00').split(':').map(Number);
+    setHour(Number.isFinite(h) ? h : 8);
+    setMinute(Number.isFinite(m) ? m : 0);
+    setDialMode('hour');
+  }, [open, value]);
+
   const isPM = hour >= 12;
   const hour12 = hour % 12 === 0 ? 12 : hour % 12;
 
@@ -414,6 +431,11 @@ export function M3DurationPickerSheet({
   onConfirm: (totalMinutes: number) => void;
 }) {
   const [val, setVal] = useState(Math.max(5, minutes || 45));
+
+  useEffect(() => {
+    if (!open) return;
+    setVal(Math.max(5, minutes || 45));
+  }, [open, minutes]);
   const presets = [15, 25, 45, 60, 90, 120, 180];
 
   const hrs = Math.floor(val / 60);

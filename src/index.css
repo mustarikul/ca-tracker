@@ -3,7 +3,8 @@
 
 /* Material 3 Expressive Tonal Palette seeded from ICAB Crimson #960E14 */
 :root {
-  --font-sans: "Google Sans Flex", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-display: "Bricolage Grotesque", "Plus Jakarta Sans", system-ui, sans-serif;
 
   /* Light Scheme */
   --m3-primary: #9A141A;
@@ -21,7 +22,7 @@
   --m3-tertiary-container: #FFE0A6;
   --m3-on-tertiary-container: #271900;
 
-  --m3-success: #206A4B;
+  --m3-success: #1E6B4C;
   --m3-on-success: #FFFFFF;
   --m3-success-container: #B5F0D0;
   --m3-on-success-container: #002113;
@@ -99,73 +100,73 @@
   --studio-border: rgba(239, 224, 222, 0.08);
 }
 
-/* Optional Material 3 Expressive "System" Dynamic Color palette (Pixel Slate-Teal tonal seed) */
+/* Fallback Material 3 Expressive "System" palette when native Android 12+ wallpaper colors aren't available (overridden live inside APK) */
 [data-palette="system"] {
-  --m3-primary: #2D5D73;
+  --m3-primary: #2B5F7A;
   --m3-on-primary: #FFFFFF;
-  --m3-primary-container: #C6E7FA;
-  --m3-on-primary-container: #001F2B;
+  --m3-primary-container: #C4E7FF;
+  --m3-on-primary-container: #001E2E;
 
-  --m3-secondary: #4D616C;
+  --m3-secondary: #4E616D;
   --m3-on-secondary: #FFFFFF;
-  --m3-secondary-container: #D0E6F2;
-  --m3-on-secondary-container: #081E27;
+  --m3-secondary-container: #D1E5F4;
+  --m3-on-secondary-container: #091E28;
 
-  --m3-tertiary: #5D5B7D;
+  --m3-tertiary: #605A7D;
   --m3-on-tertiary: #FFFFFF;
-  --m3-tertiary-container: #E3DFFF;
-  --m3-on-tertiary-container: #191836;
+  --m3-tertiary-container: #E5DEFF;
+  --m3-on-tertiary-container: #1C1736;
 
-  --m3-surface: #F6FAFC;
-  --m3-surface-dim: #D6DEE2;
+  --m3-surface: #F7F9FC;
+  --m3-surface-dim: #D7DADF;
   --m3-surface-container-lowest: #FFFFFF;
-  --m3-surface-container-low: #F0F4F7;
-  --m3-surface-container: #EAEFF2;
-  --m3-surface-container-high: #E4E9EC;
-  --m3-surface-container-highest: #DEE3E7;
+  --m3-surface-container-low: #F1F4F7;
+  --m3-surface-container: #EBEEF2;
+  --m3-surface-container-high: #E5E8EC;
+  --m3-surface-container-highest: #E0E3E7;
 
-  --m3-on-surface: #171C1F;
+  --m3-on-surface: #181C20;
   --m3-on-surface-variant: #41484D;
-  --m3-outline: #71787D;
-  --m3-outline-variant: #C1C7CC;
+  --m3-outline: #71787E;
+  --m3-outline-variant: #C1C7CE;
 
-  --studio-bg: #EBF0F3;
+  --studio-bg: #EBF0F4;
   --studio-surface: #F5F8FA;
-  --studio-border: rgba(23, 28, 31, 0.08);
+  --studio-border: rgba(24, 28, 32, 0.08);
 }
 
 .dark[data-palette="system"] {
-  --m3-primary: #98CBEE;
-  --m3-on-primary: #003547;
-  --m3-primary-container: #0B465B;
-  --m3-on-primary-container: #C6E7FA;
+  --m3-primary: #94CDF0;
+  --m3-on-primary: #00344A;
+  --m3-primary-container: #064B66;
+  --m3-on-primary-container: #C4E7FF;
 
-  --m3-secondary: #B4CAD6;
-  --m3-on-secondary: #1F333D;
-  --m3-secondary-container: #364954;
-  --m3-on-secondary-container: #D0E6F2;
+  --m3-secondary: #B5C9D7;
+  --m3-on-secondary: #20333E;
+  --m3-secondary-container: #374955;
+  --m3-on-secondary-container: #D1E5F4;
 
-  --m3-tertiary: #C6C2EA;
-  --m3-on-tertiary: #2F2D4C;
-  --m3-tertiary-container: #454364;
-  --m3-on-tertiary-container: #E3DFFF;
+  --m3-tertiary: #C9C1EA;
+  --m3-on-tertiary: #312C4C;
+  --m3-tertiary-container: #484264;
+  --m3-on-tertiary-container: #E5DEFF;
 
-  --m3-surface: #0F1417;
-  --m3-surface-dim: #0F1417;
-  --m3-surface-container-lowest: #0A0F12;
-  --m3-surface-container-low: #171C1F;
-  --m3-surface-container: #1B2023;
-  --m3-surface-container-high: #262B2E;
-  --m3-surface-container-highest: #303639;
+  --m3-surface: #101417;
+  --m3-surface-dim: #101417;
+  --m3-surface-container-lowest: #0B0F12;
+  --m3-surface-container-low: #181C20;
+  --m3-surface-container: #1C2024;
+  --m3-surface-container-high: #262A2F;
+  --m3-surface-container-highest: #31353A;
 
-  --m3-on-surface: #DFE3E7;
-  --m3-on-surface-variant: #C1C7CC;
-  --m3-outline: #8B9296;
+  --m3-on-surface: #E0E3E7;
+  --m3-on-surface-variant: #C1C7CE;
+  --m3-outline: #8B9198;
   --m3-outline-variant: #41484D;
 
-  --studio-bg: #0B0F11;
-  --studio-surface: #13181B;
-  --studio-border: rgba(223, 227, 231, 0.08);
+  --studio-bg: #0B0E11;
+  --studio-surface: #14181B;
+  --studio-border: rgba(224, 227, 231, 0.08);
 }
 
 @layer base {
@@ -177,15 +178,21 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     font-optical-sizing: auto;
+    overscroll-behavior-y: contain;
+    -webkit-tap-highlight-color: transparent;
   }
 
-  /* Enforce Google Sans Flex everywhere — zero monospace */
-  *,
+  h1,
+  h2,
+  .font-display {
+    font-family: var(--font-display);
+  }
+
   code,
   pre,
   kbd,
   samp {
-    font-family: var(--font-sans) !important;
+    font-family: var(--font-sans);
   }
 
   button,
@@ -213,8 +220,11 @@
   transition-duration: 200ms;
 }
 
+.press-scale {
+  transition: transform 160ms var(--spring-spatial);
+}
 .press-scale:active {
-  transform: scale(0.96);
+  transform: scale(0.95);
 }
 
 /* Hidden clean scrollbars inside phone frame */
@@ -226,7 +236,6 @@
   display: none;
 }
 
-/* Subtle custom scrollbar for outer lists */
 .thin-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -239,7 +248,7 @@
   background: transparent;
 }
 
-/* Ambient morphing orb for Focus Mode & Remote Compose widget */
+/* Ambient animations */
 @keyframes m3-shape-spin {
   0% {
     transform: rotate(0deg) scale(1);
@@ -259,7 +268,7 @@
     opacity: 0.94;
   }
   50% {
-    transform: scale(1.05) rotate(8deg);
+    transform: scale(1.06) rotate(6deg);
     opacity: 1;
   }
 }
@@ -313,7 +322,7 @@
 
 @keyframes m3-fade-pop {
   from {
-    transform: scale(0.96) translateY(8px);
+    transform: scale(0.92) translateY(8px);
     opacity: 0;
   }
   to {
@@ -322,18 +331,13 @@
   }
 }
 
-@keyframes m3-wave-flow {
+@keyframes m3-shimmer {
   0% {
-    transform: translateX(0);
+    transform: translateX(-100%);
   }
   100% {
-    transform: translateX(-32px);
+    transform: translateX(200%);
   }
-}
-
-.animate-m3-wave {
-  animation: m3-wave-flow 1.8s linear infinite;
-  will-change: transform;
 }
 
 .animate-m3-spin {
@@ -341,11 +345,11 @@
 }
 
 .animate-m3-breathe {
-  animation: m3-breathe 5.5s ease-in-out infinite;
+  animation: m3-breathe 5.2s ease-in-out infinite;
 }
 
 .animate-m3-blob {
-  animation: m3-blob-morph 9s ease-in-out infinite;
+  animation: m3-blob-morph 8.5s ease-in-out infinite;
 }
 
 .animate-m3-loader {
@@ -357,11 +361,10 @@
 }
 
 .animate-m3-pop {
-  animation: m3-fade-pop 280ms cubic-bezier(0.22, 1.08, 0.36, 1) forwards;
+  animation: m3-fade-pop 280ms cubic-bezier(0.22, 1.12, 0.36, 1) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-m3-wave,
   .animate-m3-spin,
   .animate-m3-breathe,
   .animate-m3-blob,

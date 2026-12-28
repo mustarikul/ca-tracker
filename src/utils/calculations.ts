@@ -257,12 +257,15 @@ export function computePaperProgress(
 
   if (paper.caseStudyOnly) {
     const loggedMinutes = studyLogs
-      .filter((l) => l.paperId === paper.id)
+      .filter((l) => l.paperId === paper.id && l.kind !== 'additional')
       .reduce((acc, l) => acc + l.durationMinutes, 0);
     const hours = loggedMinutes / 60;
-    const targetHours = Math.max(1, prep.targetHours || 60);
-    const hoursRatio = Math.min(1, hours / targetHours);
-    const totalPct = (pastPaperRatio * 0.5 + hoursRatio * 0.5) * 100;
+    const targetHours = Math.max(0, prep.targetHours || 0);
+    const hasHourGoal = targetHours > 0;
+    const hoursRatio = hasHourGoal ? Math.min(1, hours / targetHours) : 0;
+    const totalPct = hasHourGoal
+      ? (pastPaperRatio * 0.5 + hoursRatio * 0.5) * 100
+      : pastPaperRatio * 100;
 
     return {
       totalPct,

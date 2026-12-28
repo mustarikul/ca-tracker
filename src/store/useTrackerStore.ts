@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useState} from 'react';
 import {ICAB_PAPERS, INITIAL_PAST_PAPER_SESSIONS, PAPER_BY_ID} from '../data/icabCurriculum';
 import {
+  AdditionalMaterial,
   ChapterPart,
   ChapterProgress,
   ColorPalette,
@@ -12,11 +13,70 @@ import {
   SessionPaperEntry,
   StudyEntryKind,
   StudyLogEntry,
+  StudyObjectiveItem,
   ThemeMode,
   TrackerState,
-  WidgetIconShape,
 } from '../types/icab';
 import {parseLocalDate} from '../utils/calculations';
+
+declare global {
+  interface Window {
+    __caTrackerHandleBack?: () => boolean;
+    CATrackerBridge?: {
+      isAndroidApp?: () => boolean;
+      getSystemInsetsJson?: () => string;
+      setSystemBarsAppearance?: (bgHex: string, isLight: boolean) => void;
+      getDynamicColorsJson?: () => string;
+      haptic?: (kind: 'tap' | 'longPress' | 'confirm' | 'reject') => void;
+      hasNotificationPermission?: () => boolean;
+      requestNotificationPermission?: () => void;
+      showStudyNotification?: (
+        title: string,
+        body: string,
+        clockText: string,
+        isRunning: boolean
+      ) => void;
+      cancelStudyNotification?: () => void;
+      saveBackupFile?: (filename: string, jsonContent: string) => void;
+      syncWidget?: (
+        firm: string,
+        dates: string,
+        daysValue: number,
+        daysLabel: string,
+        progressPct: number,
+        statusText: string,
+        elapsedDays: number,
+        totalDays: number
+      ) => void;
+    };
+  }
+}
+
+const DYNAMIC_VAR_KEYS = [
+  '--m3-primary',
+  '--m3-on-primary',
+  '--m3-primary-container',
+  '--m3-on-primary-container',
+  '--m3-secondary',
+  '--m3-on-secondary',
+  '--m3-secondary-container',
+  '--m3-on-secondary-container',
+  '--m3-tertiary',
+  '--m3-on-tertiary',
+  '--m3-tertiary-container',
+  '--m3-on-tertiary-container',
+  '--m3-surface',
+  '--m3-surface-dim',
+  '--m3-surface-container-lowest',
+  '--m3-surface-container-low',
+  '--m3-surface-container',
+  '--m3-surface-container-high',
+  '--m3-surface-container-highest',
+  '--m3-on-surface',
+  '--m3-on-surface-variant',
+  '--m3-outline',
+  '--m3-outline-variant',
+];
 
 function hasDateElapsed(endDateIso: string, now = new Date()): boolean {
   if (!endDateIso) return false;
@@ -33,6 +93,9 @@ export interface OnboardingPassedPaper {
 
 function sessionNameToIsoDate(name: string): string {
   const lower = name.toLowerCase();
+  if (lower.includes('cannot recall') || lower.includes('earlier') || lower.includes('unknown')) {
+    return '2020-01-01';
+  }
   const yearMatch = name.match(/(20\d{2})/);
   const year = yearMatch ? yearMatch[1] : '2025';
   if (lower.includes('jan')) return `${year}-01-01`;
@@ -50,8 +113,8 @@ function sessionNameToIsoDate(name: string): string {
   return `${year}-06-01`;
 }
 
-const STORAGE_KEY = 'ca_tracker_icab_state_v1';
-export const CURRENT_SCHEMA_VERSION = 1;
+const STORAGE_KEY = 'ca_tracker_icab_state_v2';
+export const CURRENT_SCHEMA_VERSION = 3;
 
 function makeEmptyChapters(paperId: string): Record<number, ChapterProgress> {
   const paper = PAPER_BY_ID[paperId];
@@ -63,6 +126,9 @@ function makeEmptyChapters(paperId: string): Record<number, ChapterProgress> {
   return map;
 }
 
+/**
+ * Clean starting state — never assumes any passed papers, attempts, study progress, or logs.
+ */
 export function createInitialSeedState(): TrackerState {
   const paperPrep: Record<string, PaperPrepState> = {};
 
@@ -71,244 +137,14 @@ export function createInitialSeedState(): TrackerState {
       chapters: makeEmptyChapters(paper.id),
       pastPapers: [],
       pastPaperTarget: 10,
-      targetHours: paper.caseStudyOnly ? 60 : 40,
+      targetHours: 0,
       revisionRounds: [],
       activeRoundView: 0,
     };
   }
 
-  // Seed realistic active prep progress for Audit and Assurance (Retake + Revision Round 1)
-  const aaPrep = paperPrep['prof-aa'];
-  for (let ch = 1; ch <= 11; ch++) {
-    aaPrep.chapters[ch] = {contents: true, interactive: ch <= 9, selfTest: ch <= 7};
-  }
-  aaPrep.pastPapers = [
-    'May 2026',
-    'November–December 2025',
-    'July–August 2025',
-    'March–April 2025',
-    'November–December 2024',
-    'July–August 2024',
-  ];
-  // Start Revision Round 1 with carried-over base ticks
-  const aaRevChapters = makeEmptyChapters('prof-aa');
-  aaRevChapters[7] = {contents: true, interactive: true, selfTest: false};
-  aaRevChapters[9] = {contents: true, interactive: false, selfTest: false};
-  aaRevChapters[12] = {contents: true, interactive: false, selfTest: false};
-  aaPrep.revisionRounds = [
-    {
-      roundNo: 1,
-      startedAt: '2026-12-05',
-      sourceSessionId: 'nov-2026',
-      chapters: aaRevChapters,
-      pastPapers: ['November 2026', 'May 2026'],
-    },
-  ];
-  aaPrep.activeRoundView = 0;
-
-  // Seed realistic progress for Financial Accounting and Reporting
-  const farPrep = paperPrep['prof-far'];
-  for (let ch = 1; ch <= 10; ch++) {
-    farPrep.chapters[ch] = {contents: true, interactive: ch <= 8, selfTest: ch <= 5};
-  }
-  farPrep.chapters[18] = {contents: true, interactive: false, selfTest: false};
-  farPrep.pastPapers = ['November 2026', 'May 2026', 'November–December 2025'];
-
-  // Seed realistic progress for Business Strategy and Technology
-  const bstPrep = paperPrep['prof-bst'];
-  for (let ch = 1; ch <= 6; ch++) {
-    bstPrep.chapters[ch] = {contents: true, interactive: ch <= 4, selfTest: ch <= 2};
-  }
-  bstPrep.pastPapers = ['November 2026', 'May 2026'];
-
-  // Seed sessions (Certificate cleared/exempted, past Professional attempts, upcoming May 2027)
-  const sessions: ExamSessionRecord[] = [
-    {
-      id: 'past-cert-2025',
-      name: 'Earlier Sessions (Certificate)',
-      startDate: '2025-11-01',
-      isUpcoming: false,
-      isCompleted: true,
-      entries: [
-        {paperId: 'cert-assurance', status: 'graded', grade: 'ex', improvementPoints: [], loggedAt: '2025-11-15'},
-        {paperId: 'cert-accounting', status: 'graded', grade: 'ep', improvementPoints: [], loggedAt: '2025-11-15'},
-        {paperId: 'cert-btf', status: 'graded', grade: 'B', improvementPoints: [], loggedAt: '2025-11-15'},
-        {paperId: 'cert-mi', status: 'graded', grade: 'A', improvementPoints: [], loggedAt: '2025-11-15'},
-        {paperId: 'cert-ptax', status: 'graded', grade: 'B', improvementPoints: [], loggedAt: '2025-11-15'},
-        {paperId: 'cert-blaw', status: 'graded', grade: 'ex', improvementPoints: [], loggedAt: '2025-11-15'},
-        {paperId: 'cert-it', status: 'graded', grade: 'B', improvementPoints: [], loggedAt: '2025-11-15'},
-      ],
-    },
-    {
-      id: 'may-2026',
-      name: 'May 2026',
-      startDate: '2026-05-01',
-      isUpcoming: false,
-      isCompleted: true,
-      entries: [
-        {
-          paperId: 'prof-itg',
-          status: 'graded',
-          grade: 'B',
-          improvementPoints: [],
-          loggedAt: '2026-06-20',
-        },
-        {
-          paperId: 'prof-clp',
-          status: 'graded',
-          grade: 'F', // Not appeared — must NEVER show in Hall of Shame
-          improvementPoints: [],
-          loggedAt: '2026-06-20',
-        },
-        {
-          paperId: 'prof-aa',
-          status: 'graded',
-          grade: 'C',
-          improvementPoints: [
-            {
-              id: 'imp-1',
-              text: 'Tighten time management on ISA 315 risk-response matrix questions',
-              done: true,
-              createdAt: '2026-06-22',
-            },
-            {
-              id: 'imp-2',
-              text: 'Memorize exact audit report modification paragraphs (ISA 705)',
-              done: false,
-              createdAt: '2026-06-22',
-            },
-          ],
-          loggedAt: '2026-06-20',
-        },
-      ],
-    },
-    {
-      id: 'nov-2026',
-      name: 'November 2026',
-      startDate: '2026-11-01',
-      isUpcoming: false,
-      isCompleted: true,
-      entries: [
-        {
-          paperId: 'prof-clp',
-          status: 'graded',
-          grade: 'A',
-          improvementPoints: [],
-          loggedAt: '2026-12-18',
-        },
-        {
-          paperId: 'prof-bptc',
-          status: 'pending',
-          improvementPoints: [],
-          loggedAt: '2026-11-12',
-        },
-        {
-          paperId: 'prof-fm',
-          status: 'graded',
-          grade: 'D',
-          improvementPoints: [
-            {
-              id: 'imp-3',
-              text: 'Drill FX hedging forwards vs money-market hedges under 25 minutes',
-              done: false,
-              createdAt: '2026-12-19',
-            },
-          ],
-          loggedAt: '2026-12-18',
-        },
-      ],
-    },
-    {
-      id: 'may-2027',
-      name: 'May 2027',
-      startDate: '2027-05-01',
-      isUpcoming: true,
-      isCompleted: false,
-      entries: [
-        {
-          paperId: 'prof-aa',
-          status: 'planned',
-          examDate: '2027-05-04',
-          improvementPoints: [],
-          loggedAt: '2026-12-20',
-        },
-        {
-          paperId: 'prof-far',
-          status: 'planned',
-          examDate: '2027-05-07',
-          improvementPoints: [],
-          loggedAt: '2026-12-20',
-        },
-        {
-          paperId: 'prof-bst',
-          status: 'planned',
-          examDate: '2027-05-11',
-          improvementPoints: [],
-          loggedAt: '2026-12-20',
-        },
-        {
-          paperId: 'prof-bptc',
-          status: 'planned',
-          provisional: true,
-          improvementPoints: [],
-          loggedAt: '2026-12-20',
-        },
-      ],
-    },
-  ];
-
-  const studyLogs: StudyLogEntry[] = [
-    {
-      id: 'log-1',
-      date: '2026-12-27',
-      startTime: '06:30',
-      durationMinutes: 95,
-      paperId: 'prof-aa',
-      kind: 'chapter',
-      chapterNo: 12,
-      chapterPart: 'contents',
-      note: 'Subsequent events and going concern audit procedures',
-      source: 'focus',
-      createdAt: '2026-12-27T08:05:00Z',
-    },
-    {
-      id: 'log-2',
-      date: '2026-12-26',
-      startTime: '20:15',
-      durationMinutes: 120,
-      paperId: 'prof-far',
-      kind: 'pastPaper',
-      pastPaperSession: 'November 2026',
-      note: 'Full consolidated SOFP timed attempt',
-      source: 'focus',
-      createdAt: '2026-12-26T22:15:00Z',
-    },
-    {
-      id: 'log-3',
-      date: '2026-12-25',
-      startTime: '19:00',
-      durationMinutes: 75,
-      paperId: 'prof-bst',
-      kind: 'chapter',
-      chapterNo: 7,
-      chapterPart: 'interactive',
-      note: 'Ansoff & Porter strategy option evaluation cases',
-      source: 'manual',
-      createdAt: '2026-12-25T20:15:00Z',
-    },
-    {
-      id: 'log-4',
-      date: '2026-12-24',
-      startTime: '07:00',
-      durationMinutes: 60,
-      paperId: 'prof-aa',
-      kind: 'pastPaper',
-      pastPaperSession: 'May 2026',
-      note: 'Reviewed ISA 705 examiner comments',
-      source: 'manual',
-      createdAt: '2026-12-24T08:00:00Z',
-    },
-  ];
+  // Fresh installation starts with zero pre-seeded exam sessions
+  const sessions: ExamSessionRecord[] = [];
 
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -325,38 +161,36 @@ export function createInitialSeedState(): TrackerState {
     pastPaperSessions: [...INITIAL_PAST_PAPER_SESSIONS],
     paperPrep,
     sessions,
-    studyLogs,
+    studyLogs: [],
+    additionalMaterials: [],
     focusTimer: {
       running: false,
       mode: 'pomodoro',
-      targetMinutes: 45,
+      targetMinutes: 25,
       startedAt: null,
       accumulatedMs: 0,
       paperId: 'prof-aa',
       kind: 'chapter',
-      chapterNo: 13,
-      chapterPart: 'selfTest',
+      chapterNo: 1,
+      chapterPart: 'contents',
+      objectives: [],
       note: '',
       isBreak: false,
     },
+    studyNotificationsEnabled: true,
     themeMode: 'system',
     colorPalette: 'ca',
     hapticsEnabled: true,
     iconShape: 'cookie',
     releaseConfig: {
-      repoUrl: 'https://github.com/your-username/ca-tracker-android',
-      signingSecrets: [
-        'ANDROID_KEYSTORE_BASE64',
-        'ANDROID_KEYSTORE_PASSWORD',
-        'ANDROID_KEY_ALIAS',
-        'ANDROID_KEY_PASSWORD',
-      ],
+      repoUrl: '',
+      signingSecrets: [],
       currentVersion: '1.0.0',
       autoBackupEnabled: true,
       offlineKeyAcknowledged: false,
     },
     verificationChecklist: {
-      stepsDone: ['step-1'],
+      stepsDone: [],
     },
     updatedAt: new Date().toISOString(),
   };
@@ -366,7 +200,12 @@ export function createInitialSeedState(): TrackerState {
 export function migrateState(raw: unknown): TrackerState {
   const base = createInitialSeedState();
   if (!raw || typeof raw !== 'object') return base;
-  const candidate = raw as Partial<TrackerState>;
+  const wrapped = raw as {data?: unknown; _backupFormat?: string};
+  const candidate = (
+    wrapped._backupFormat === 'ca-tracker-backup' && wrapped.data && typeof wrapped.data === 'object'
+      ? wrapped.data
+      : raw
+  ) as Partial<TrackerState>;
 
   const mergedPrep: Record<string, PaperPrepState> = {...base.paperPrep};
   if (candidate.paperPrep && typeof candidate.paperPrep === 'object') {
@@ -377,7 +216,10 @@ export function migrateState(raw: unknown): TrackerState {
           chapters: {...makeEmptyChapters(paper.id), ...(incoming.chapters || {})},
           pastPapers: Array.isArray(incoming.pastPapers) ? incoming.pastPapers : [],
           pastPaperTarget: Number(incoming.pastPaperTarget) || 10,
-          targetHours: Number(incoming.targetHours) || (paper.caseStudyOnly ? 60 : 40),
+          targetHours:
+            typeof incoming.targetHours === 'number' && incoming.targetHours >= 0
+              ? Math.round(incoming.targetHours)
+              : 0,
           revisionRounds: Array.isArray(incoming.revisionRounds) ? incoming.revisionRounds : [],
           activeRoundView: Number(incoming.activeRoundView) || 0,
         };
@@ -395,19 +237,31 @@ export function migrateState(raw: unknown): TrackerState {
     paperPrep: mergedPrep,
     sessions: Array.isArray(candidate.sessions) ? candidate.sessions : base.sessions,
     studyLogs: Array.isArray(candidate.studyLogs) ? candidate.studyLogs : base.studyLogs,
-    focusTimer: {...base.focusTimer, ...(candidate.focusTimer || {})},
-    themeMode: candidate.themeMode === 'light' || candidate.themeMode === 'dark' || candidate.themeMode === 'system'
-      ? candidate.themeMode
-      : 'system',
-    colorPalette: candidate.colorPalette === 'system' ? 'system' : 'ca',
-    hapticsEnabled: candidate.hapticsEnabled ?? true,
-    iconShape: 'cookie',
-    releaseConfig: {...base.releaseConfig, ...(candidate.releaseConfig || {})},
-    verificationChecklist: {
-      stepsDone: Array.isArray(candidate.verificationChecklist?.stepsDone)
-        ? candidate.verificationChecklist!.stepsDone
+    additionalMaterials: Array.isArray(candidate.additionalMaterials)
+      ? candidate.additionalMaterials
+      : [],
+    focusTimer: {
+      ...base.focusTimer,
+      ...(candidate.focusTimer || {}),
+      objectives: Array.isArray(candidate.focusTimer?.objectives)
+        ? candidate.focusTimer.objectives
         : [],
     },
+    studyNotificationsEnabled:
+      typeof candidate.studyNotificationsEnabled === 'boolean'
+        ? candidate.studyNotificationsEnabled
+        : true,
+    themeMode:
+      candidate.themeMode === 'light' ||
+      candidate.themeMode === 'dark' ||
+      candidate.themeMode === 'system'
+        ? candidate.themeMode
+        : 'system',
+    colorPalette: candidate.colorPalette === 'system' ? 'system' : 'ca',
+    hapticsEnabled: true, // Always enabled by default — cannot be disabled
+    iconShape: 'cookie',
+    releaseConfig: {...base.releaseConfig, ...(candidate.releaseConfig || {})},
+    verificationChecklist: {stepsDone: []},
     updatedAt: new Date().toISOString(),
   };
 }
@@ -422,9 +276,15 @@ function loadState(): TrackerState {
   }
 }
 
-export function triggerHaptic(enabled: boolean, pattern: number | number[] = 14) {
-  if (!enabled) return;
+export function triggerHaptic(
+  kind: 'tap' | 'longPress' | 'confirm' | 'reject' = 'tap',
+  pattern: number | number[] = 14
+) {
   try {
+    if (typeof window !== 'undefined' && window.CATrackerBridge?.haptic) {
+      window.CATrackerBridge.haptic(kind);
+      return;
+    }
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       navigator.vibrate(pattern);
     }
@@ -444,7 +304,7 @@ export function useTrackerStore() {
     }
   }, [state]);
 
-  // Apply light/dark theme class to <html> + motion scheme
+  // Apply light/dark theme class + native Material You dynamic wallpaper colors + Android system bar appearance
   useEffect(() => {
     const root = document.documentElement;
     const apply = () => {
@@ -452,6 +312,39 @@ export function useTrackerStore() {
       const shouldDark = state.themeMode === 'dark' || (state.themeMode === 'system' && prefersDark);
       root.classList.toggle('dark', shouldDark);
       root.setAttribute('data-palette', state.colorPalette);
+
+      // Clear previous dynamic inline overrides
+      for (const k of DYNAMIC_VAR_KEYS) {
+        root.style.removeProperty(k);
+      }
+
+      // If System dynamic color is selected inside Android 12+ APK, pull real wallpaper tonal palette
+      if (state.colorPalette === 'system' && window.CATrackerBridge?.getDynamicColorsJson) {
+        try {
+          const rawJson = window.CATrackerBridge.getDynamicColorsJson();
+          if (rawJson) {
+            const parsed = JSON.parse(rawJson) as {
+              light?: Record<string, string>;
+              dark?: Record<string, string>;
+            };
+            const map = shouldDark ? parsed.dark : parsed.light;
+            if (map) {
+              for (const [key, val] of Object.entries(map)) {
+                if (val) root.style.setProperty(key, val);
+              }
+            }
+          }
+        } catch {
+          // fallback to CSS [data-palette="system"] tokens
+        }
+      }
+
+      // Sync Android status bar & navigation bar background and icon contrast
+      if (window.CATrackerBridge?.setSystemBarsAppearance) {
+        const computed = getComputedStyle(root).getPropertyValue('--m3-surface').trim();
+        const fallback = shouldDark ? '#181111' : '#FFF8F7';
+        window.CATrackerBridge.setSystemBarsAppearance(computed || fallback, !shouldDark);
+      }
     };
     apply();
 
@@ -473,6 +366,7 @@ export function useTrackerStore() {
   // Articleship actions
   const updateArticleshipDates = useCallback(
     (startDate: string, endDate: string, firmName?: string) => {
+      triggerHaptic('confirm', 14);
       update((prev) => {
         const stillElapsed = hasDateElapsed(endDate);
         return {
@@ -495,10 +389,10 @@ export function useTrackerStore() {
   const toggleArticleshipConfirm = useCallback(
     (confirmed: boolean) => {
       if (confirmed && !hasDateElapsed(state.articleship.endDate)) {
-        triggerHaptic(state.hapticsEnabled, [20, 30, 20]);
+        triggerHaptic('reject', [20, 30, 20]);
         return;
       }
-      triggerHaptic(state.hapticsEnabled, confirmed ? [16, 40, 24] : 12);
+      triggerHaptic(confirmed ? 'confirm' : 'tap', confirmed ? [16, 40, 24] : 12);
       update((prev) => {
         if (confirmed && !hasDateElapsed(prev.articleship.endDate)) {
           return prev;
@@ -513,11 +407,16 @@ export function useTrackerStore() {
         };
       });
     },
-    [state.articleship.endDate, state.hapticsEnabled, update]
+    [state.articleship.endDate, update]
   );
 
   const updatePersonalInfo = useCallback(
-    (patch: Partial<Pick<TrackerState['articleship'], 'fullName' | 'icabRegNo' | 'firmName' | 'principalName'>>) => {
+    (
+      patch: Partial<
+        Pick<TrackerState['articleship'], 'fullName' | 'icabRegNo' | 'firmName' | 'principalName'>
+      >
+    ) => {
+      triggerHaptic('confirm', 12);
       update((prev) => ({
         ...prev,
         articleship: {
@@ -540,13 +439,13 @@ export function useTrackerStore() {
       confirmedComplete: boolean;
       passedPapers: OnboardingPassedPaper[];
     }) => {
-      triggerHaptic(state.hapticsEnabled, [14, 32, 20]);
+      triggerHaptic('confirm', [14, 32, 20]);
       update((prev) => {
         const canConfirm = payload.confirmedComplete && hasDateElapsed(payload.endDate);
         const bySession = new Map<string, SessionPaperEntry[]>();
 
         for (const item of payload.passedPapers) {
-          const sName = item.sessionName.trim() || 'Earlier Sessions';
+          const sName = item.sessionName.trim() || 'Unknown Session';
           const list = bySession.get(sName) || [];
           list.push({
             paperId: item.paperId,
@@ -558,54 +457,96 @@ export function useTrackerStore() {
           bySession.set(sName, list);
         }
 
-        const historySessions: ExamSessionRecord[] = Array.from(bySession.entries())
-          .map(([name, entries]) => ({
-            id: `onb-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-            name,
-            startDate: sessionNameToIsoDate(name),
-            isUpcoming: false,
-            isCompleted: true,
-            entries,
-          }))
-          .sort((a, b) => a.startDate.localeCompare(b.startDate));
+        const passedIds = new Set(payload.passedPapers.map((p) => p.paperId));
+        const mergedByName = new Map<string, ExamSessionRecord>();
+
+        // Preserve any existing non-upcoming entries (failed, pending, planned, or already-recorded passes)
+        for (const existing of prev.sessions) {
+          if (existing.isUpcoming) continue;
+          const kept = existing.entries.filter((e) => !passedIds.has(e.paperId));
+          if (kept.length > 0) {
+            mergedByName.set(existing.name.toLowerCase(), {
+              ...existing,
+              entries: kept,
+            });
+          }
+        }
+
+        // Merge onboarding passed papers into matching session names (or create new records)
+        for (const [name, entries] of bySession.entries()) {
+          const key = name.toLowerCase();
+          const cur = mergedByName.get(key);
+          if (cur) {
+            mergedByName.set(key, {
+              ...cur,
+              entries: [...cur.entries, ...entries],
+            });
+          } else {
+            mergedByName.set(key, {
+              id: `onb-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+              name,
+              startDate: sessionNameToIsoDate(name),
+              isUpcoming: false,
+              isCompleted: true,
+              entries,
+            });
+          }
+        }
+
+        const historySessions = Array.from(mergedByName.values()).sort((a, b) =>
+          a.startDate.localeCompare(b.startDate)
+        );
 
         const existingUpcoming = prev.sessions.find((s) => s.isUpcoming);
-        const passedIds = new Set(payload.passedPapers.map((p) => p.paperId));
-        const upcomingSession: ExamSessionRecord = existingUpcoming
-          ? {
-              ...existingUpcoming,
-              entries: existingUpcoming.entries.filter((e) => !passedIds.has(e.paperId)),
-            }
-          : {
-              id: 'may-2027',
-              name: 'May 2027',
-              startDate: '2027-05-01',
-              isUpcoming: true,
-              isCompleted: false,
-              entries: [],
-            };
+        const nextSessions = existingUpcoming
+          ? [
+              ...historySessions,
+              {
+                ...existingUpcoming,
+                entries: existingUpcoming.entries.filter((e) => !passedIds.has(e.paperId)),
+              },
+            ]
+          : historySessions;
+
+        // Also keep any newly entered custom session names in pastPaperSessions
+        const mergedPastSessions = Array.from(
+          new Set([
+            ...prev.pastPaperSessions,
+            ...payload.passedPapers
+              .map((p) => p.sessionName.trim())
+              .filter(
+                (n) =>
+                  n &&
+                  !n.toLowerCase().includes('cannot recall') &&
+                  !n.toLowerCase().includes('unknown session') &&
+                  !n.toLowerCase().includes('unknown')
+              ),
+          ])
+        );
 
         return {
           ...prev,
+          pastPaperSessions: mergedPastSessions,
           articleship: {
             startDate: payload.startDate,
             endDate: payload.endDate,
-            fullName: payload.fullName.trim() || 'CA Student',
+            fullName: payload.fullName.trim(),
             icabRegNo: payload.icabRegNo.trim(),
-            firmName: payload.firmName.trim() || 'ICAB Articleship',
+            firmName: payload.firmName.trim(),
             principalName: payload.principalName.trim(),
             confirmedComplete: canConfirm,
             confirmedAt: canConfirm ? new Date().toISOString() : undefined,
             hasCompletedOnboarding: true,
           },
-          sessions: [...historySessions, upcomingSession],
+          sessions: nextSessions,
         };
       });
     },
-    [state.hapticsEnabled, update]
+    [update]
   );
 
   const reopenFirstTimeSetup = useCallback(() => {
+    triggerHaptic('tap');
     update((prev) => ({
       ...prev,
       articleship: {...prev.articleship, hasCompletedOnboarding: false},
@@ -615,12 +556,16 @@ export function useTrackerStore() {
   // Prep checklist actions
   const toggleChapterPart = useCallback(
     (paperId: string, chapterNo: number, part: ChapterPart, roundNo = 0) => {
-      triggerHaptic(state.hapticsEnabled, 10);
+      triggerHaptic('tap', 10);
       update((prev) => {
         const prep = prev.paperPrep[paperId];
         if (!prep) return prev;
         if (roundNo === 0) {
-          const cur = prep.chapters[chapterNo] || {contents: false, interactive: false, selfTest: false};
+          const cur = prep.chapters[chapterNo] || {
+            contents: false,
+            interactive: false,
+            selfTest: false,
+          };
           return {
             ...prev,
             paperPrep: {
@@ -639,7 +584,11 @@ export function useTrackerStore() {
         const idx = roundNo - 1;
         if (!rounds[idx]) return prev;
         const r = rounds[idx];
-        const cur = r.chapters[chapterNo] || {contents: false, interactive: false, selfTest: false};
+        const cur = r.chapters[chapterNo] || {
+          contents: false,
+          interactive: false,
+          selfTest: false,
+        };
         rounds[idx] = {
           ...r,
           chapters: {...r.chapters, [chapterNo]: {...cur, [part]: !cur[part]}},
@@ -650,12 +599,12 @@ export function useTrackerStore() {
         };
       });
     },
-    [state.hapticsEnabled, update]
+    [update]
   );
 
   const togglePastPaper = useCallback(
     (paperId: string, sessionName: string, roundNo = 0) => {
-      triggerHaptic(state.hapticsEnabled, 12);
+      triggerHaptic('tap', 12);
       update((prev) => {
         const prep = prev.paperPrep[paperId];
         if (!prep) return prev;
@@ -676,7 +625,9 @@ export function useTrackerStore() {
         const has = r.pastPapers.includes(sessionName);
         rounds[idx] = {
           ...r,
-          pastPapers: has ? r.pastPapers.filter((s) => s !== sessionName) : [...r.pastPapers, sessionName],
+          pastPapers: has
+            ? r.pastPapers.filter((s) => s !== sessionName)
+            : [...r.pastPapers, sessionName],
         };
         return {
           ...prev,
@@ -684,11 +635,12 @@ export function useTrackerStore() {
         };
       });
     },
-    [state.hapticsEnabled, update]
+    [update]
   );
 
   const setPastPaperTarget = useCallback(
     (paperId: string, target: number) => {
+      triggerHaptic('tap', 8);
       update((prev) => {
         const max = Math.max(1, prev.pastPaperSessions.length);
         const clamped = Math.min(Math.max(1, target), max);
@@ -706,11 +658,15 @@ export function useTrackerStore() {
 
   const setPaperTargetHours = useCallback(
     (paperId: string, targetHours: number) => {
+      triggerHaptic('tap', 8);
       update((prev) => ({
         ...prev,
         paperPrep: {
           ...prev.paperPrep,
-          [paperId]: {...prev.paperPrep[paperId], targetHours: Math.max(1, targetHours)},
+          [paperId]: {
+            ...prev.paperPrep[paperId],
+            targetHours: Math.max(0, Math.min(999, Math.round(targetHours))),
+          },
         },
       }));
     },
@@ -719,6 +675,7 @@ export function useTrackerStore() {
 
   const setActiveRoundView = useCallback(
     (paperId: string, roundNo: number) => {
+      triggerHaptic('tap', 8);
       update((prev) => ({
         ...prev,
         paperPrep: {
@@ -732,7 +689,7 @@ export function useTrackerStore() {
 
   const startRevisionRound = useCallback(
     (paperId: string, sourceSessionId?: string) => {
-      triggerHaptic(state.hapticsEnabled, [14, 30, 14]);
+      triggerHaptic('confirm', [14, 30, 14]);
       update((prev) => {
         const prep = prev.paperPrep[paperId];
         if (!prep) return prev;
@@ -757,13 +714,45 @@ export function useTrackerStore() {
         };
       });
     },
-    [state.hapticsEnabled, update]
+    [update]
+  );
+
+  const deleteRevisionRound = useCallback(
+    (paperId: string, roundNo: number) => {
+      triggerHaptic('reject', [18, 28, 18]);
+      update((prev) => {
+        const prep = prev.paperPrep[paperId];
+        if (!prep) return prev;
+        const remaining = prep.revisionRounds
+          .filter((r) => r.roundNo !== roundNo)
+          .map((r, idx) => ({...r, roundNo: idx + 1}));
+        const nextActive =
+          prep.activeRoundView === roundNo
+            ? Math.max(0, remaining.length)
+            : prep.activeRoundView > roundNo
+            ? prep.activeRoundView - 1
+            : prep.activeRoundView;
+        return {
+          ...prev,
+          paperPrep: {
+            ...prev.paperPrep,
+            [paperId]: {
+              ...prep,
+              revisionRounds: remaining,
+              activeRoundView: nextActive,
+            },
+          },
+        };
+      });
+    },
+    [update]
   );
 
   const addPastPaperSession = useCallback(
     (label: string) => {
       const trimmed = label.trim();
       if (!trimmed) return;
+      triggerHaptic('confirm', 12);
       update((prev) => {
         if (prev.pastPaperSessions.includes(trimmed)) return prev;
         return {
@@ -777,6 +766,12 @@ export function useTrackerStore() {
 
   const removePastPaperSession = useCallback(
     (label: string) => {
+      // Built-in ICAB past paper sessions are protected and cannot be deleted
+      if (INITIAL_PAST_PAPER_SESSIONS.includes(label)) {
+        triggerHaptic('reject', 18);
+        return;
+      }
+      triggerHaptic('tap', 10);
       update((prev) => {
         const nextList = prev.pastPaperSessions.filter((s) => s !== label);
         if (nextList.length === 0) return prev;
@@ -793,13 +788,80 @@ export function useTrackerStore() {
     [update]
   );
 
+  // Sync a session's display name if it matches its previous Month/Year (e.g., May 2026 -> May 2027)
+  const syncSessionNameForDate = (oldName: string, oldIso: string, newIso: string): string => {
+    const oldDate = parseLocalDate(oldIso);
+    const newDate = parseLocalDate(newIso);
+    const oldYear = String(oldDate.getFullYear());
+    const newYear = String(newDate.getFullYear());
+    const oldMonthLong = oldDate.toLocaleDateString('en-US', {month: 'long'});
+    const newMonthLong = newDate.toLocaleDateString('en-US', {month: 'long'});
+    const trimmed = oldName.trim();
+    if (trimmed.toLowerCase() === `${oldMonthLong} ${oldYear}`.toLowerCase()) {
+      return `${newMonthLong} ${newYear}`;
+    }
+    if (oldYear !== newYear && new RegExp(`\\b${oldYear}\\b`).test(trimmed)) {
+      return trimmed.replace(new RegExp(`\\b${oldYear}\\b`, 'g'), newYear);
+    }
+    return oldName;
+  };
+
   // Session & Grade actions
   const updateUpcomingSessionDate = useCallback(
     (sessionId: string, startDate: string) => {
+      triggerHaptic('tap', 10);
       update((prev) => ({
         ...prev,
-        sessions: prev.sessions.map((s) => (s.id === sessionId ? {...s, startDate} : s)),
+        sessions: prev.sessions
+          .map((s) =>
+            s.id === sessionId
+              ? {
+                  ...s,
+                  startDate,
+                  name: syncSessionNameForDate(s.name, s.startDate, startDate),
+                }
+              : s
+          )
+          .sort((a, b) => a.startDate.localeCompare(b.startDate)),
       }));
+    },
+    [update]
+  );
+
+  const updateExamSession = useCallback(
+    (
+      sessionId: string,
+      patch: {name?: string; startDate?: string; isUpcoming?: boolean}
+    ) => {
+      triggerHaptic('confirm', 12);
+      update((prev) => {
+        const makingUpcoming = patch.isUpcoming === true;
+        return {
+          ...prev,
+          sessions: prev.sessions
+            .map((s) => {
+              if (s.id !== sessionId) {
+                return makingUpcoming ? {...s, isUpcoming: false, isCompleted: true} : s;
+              }
+              const nextDate = patch.startDate ?? s.startDate;
+              const nextName =
+                patch.name !== undefined
+                  ? patch.name.trim() || s.name
+                  : patch.startDate
+                  ? syncSessionNameForDate(s.name, s.startDate, patch.startDate)
+                  : s.name;
+              const nextUpcoming = patch.isUpcoming !== undefined ? patch.isUpcoming : s.isUpcoming;
+              return {
+                ...s,
+                name: nextName,
+                startDate: nextDate,
+                isUpcoming: nextUpcoming,
+                isCompleted: !nextUpcoming,
+              };
+            })
+            .sort((a, b) => a.startDate.localeCompare(b.startDate)),
+        };
+      });
     },
     [update]
   );
@@ -817,7 +879,7 @@ export function useTrackerStore() {
         conversionCompleted?: boolean;
       }
     ) => {
-      triggerHaptic(state.hapticsEnabled, 12);
+      triggerHaptic('confirm', 12);
       update((prev) => {
         const nextSessions = prev.sessions.map((session) => {
           if (session.id !== sessionId) return session;
@@ -850,11 +912,12 @@ export function useTrackerStore() {
           return {...session, entries: updatedEntries};
         });
 
-        // If graded C, D, or E, auto-start a fresh revision round if none was started for this session
         let nextPrep = prev.paperPrep;
         if (patch.grade && ['C', 'D', 'E'].includes(patch.grade)) {
           const prep = prev.paperPrep[paperId];
-          const alreadyHasRoundForSession = prep?.revisionRounds.some((r) => r.sourceSessionId === sessionId);
+          const alreadyHasRoundForSession = prep?.revisionRounds.some(
+            (r) => r.sourceSessionId === sessionId
+          );
           if (prep && !alreadyHasRoundForSession) {
             const roundNo = prep.revisionRounds.length + 1;
             nextPrep = {
@@ -879,15 +942,18 @@ export function useTrackerStore() {
         return {...prev, sessions: nextSessions, paperPrep: nextPrep};
       });
     },
-    [state.hapticsEnabled, update]
+    [update]
   );
 
   const removeSessionEntry = useCallback(
     (sessionId: string, paperId: string) => {
+      triggerHaptic('tap', 10);
       update((prev) => ({
         ...prev,
         sessions: prev.sessions.map((s) =>
-          s.id === sessionId ? {...s, entries: s.entries.filter((e) => e.paperId !== paperId)} : s
+          s.id === sessionId
+            ? {...s, entries: s.entries.filter((e) => e.paperId !== paperId)}
+            : s
         ),
       }));
     },
@@ -897,20 +963,41 @@ export function useTrackerStore() {
   const addExamSession = useCallback(
     (name: string, startDate: string, isUpcoming = false) => {
       const id = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`;
-      update((prev) => ({
-        ...prev,
-        sessions: [
-          ...prev.sessions,
-          {id, name, startDate, isUpcoming, isCompleted: !isUpcoming, entries: []},
-        ],
-      }));
+      triggerHaptic('confirm', 12);
+      update((prev) => {
+        const nextSessions = isUpcoming
+          ? prev.sessions.map((s) => ({...s, isUpcoming: false, isCompleted: true}))
+          : prev.sessions;
+        return {
+          ...prev,
+          sessions: [
+            ...nextSessions,
+            {id, name, startDate, isUpcoming, isCompleted: !isUpcoming, entries: []},
+          ].sort((a, b) => a.startDate.localeCompare(b.startDate)),
+        };
+      });
       return id;
     },
     [update]
   );
 
+  const setActiveUpcomingSession = useCallback(
+    (sessionId: string) => {
+      triggerHaptic('confirm', 14);
+      update((prev) => ({
+        ...prev,
+        sessions: prev.sessions.map((s) => ({
+          ...s,
+          isUpcoming: s.id === sessionId,
+          isCompleted: s.id !== sessionId,
+        })),
+      }));
+    },
+    [update]
+  );
+
   const advanceToNovember2027 = useCallback(() => {
-    triggerHaptic(state.hapticsEnabled, [18, 40, 18]);
+    triggerHaptic('confirm', [18, 40, 18]);
     update((prev) => {
       const hasNov = prev.sessions.some((s) => s.name === 'November 2027');
       const closed = prev.sessions.map((s) =>
@@ -936,17 +1023,17 @@ export function useTrackerStore() {
             isCompleted: false,
             entries: [],
           },
-        ],
+        ].sort((a, b) => a.startDate.localeCompare(b.startDate)),
       };
     });
-  }, [state.hapticsEnabled, update]);
+  }, [update]);
 
   // Hall of Shame improvement points
   const addImprovementPoint = useCallback(
     (sessionId: string, paperId: string, text: string) => {
       const trimmed = text.trim();
       if (!trimmed) return;
-      triggerHaptic(state.hapticsEnabled, 10);
+      triggerHaptic('confirm', 10);
       update((prev) => ({
         ...prev,
         sessions: prev.sessions.map((s) => {
@@ -973,12 +1060,12 @@ export function useTrackerStore() {
         }),
       }));
     },
-    [state.hapticsEnabled, update]
+    [update]
   );
 
   const toggleImprovementPoint = useCallback(
     (sessionId: string, paperId: string, pointId: string) => {
-      triggerHaptic(state.hapticsEnabled, 10);
+      triggerHaptic('tap', 10);
       update((prev) => ({
         ...prev,
         sessions: prev.sessions.map((s) => {
@@ -999,11 +1086,12 @@ export function useTrackerStore() {
         }),
       }));
     },
-    [state.hapticsEnabled, update]
+    [update]
   );
 
   const deleteImprovementPoint = useCallback(
     (sessionId: string, paperId: string, pointId: string) => {
+      triggerHaptic('tap', 10);
       update((prev) => ({
         ...prev,
         sessions: prev.sessions.map((s) => {
@@ -1025,7 +1113,7 @@ export function useTrackerStore() {
   // Study logs
   const addStudyLog = useCallback(
     (entry: Omit<StudyLogEntry, 'id' | 'createdAt'>) => {
-      triggerHaptic(state.hapticsEnabled, 14);
+      triggerHaptic('confirm', 14);
       update((prev) => ({
         ...prev,
         studyLogs: [
@@ -1038,11 +1126,12 @@ export function useTrackerStore() {
         ],
       }));
     },
-    [state.hapticsEnabled, update]
+    [update]
   );
 
   const updateStudyLog = useCallback(
     (id: string, patch: Partial<Omit<StudyLogEntry, 'id' | 'createdAt'>>) => {
+      triggerHaptic('confirm', 12);
       update((prev) => ({
         ...prev,
         studyLogs: prev.studyLogs.map((l) => (l.id === id ? {...l, ...patch} : l)),
@@ -1053,9 +1142,63 @@ export function useTrackerStore() {
 
   const deleteStudyLog = useCallback(
     (id: string) => {
+      triggerHaptic('reject', 12);
       update((prev) => ({
         ...prev,
         studyLogs: prev.studyLogs.filter((l) => l.id !== id),
+      }));
+    },
+    [update]
+  );
+
+  // Additional study materials (kept separate from base preparation %)
+  const addAdditionalMaterial = useCallback(
+    (payload: {title: string; paperId?: string; note?: string}) => {
+      const title = payload.title.trim();
+      if (!title) return '';
+      const id = `mat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const mat: AdditionalMaterial = {
+        id,
+        title,
+        paperId: payload.paperId || undefined,
+        note: payload.note?.trim() || undefined,
+        completed: false,
+        totalMinutes: 0,
+        createdAt: new Date().toISOString(),
+      };
+      triggerHaptic('confirm', 12);
+      update((prev) => ({
+        ...prev,
+        additionalMaterials: [mat, ...prev.additionalMaterials],
+      }));
+      return id;
+    },
+    [update]
+  );
+
+  const toggleAdditionalMaterial = useCallback(
+    (id: string) => {
+      triggerHaptic('tap', 10);
+      update((prev) => ({
+        ...prev,
+        additionalMaterials: prev.additionalMaterials.map((m) =>
+          m.id === id ? {...m, completed: !m.completed} : m
+        ),
+      }));
+    },
+    [update]
+  );
+
+  const deleteAdditionalMaterial = useCallback(
+    (id: string) => {
+      triggerHaptic('reject', 14);
+      update((prev) => ({
+        ...prev,
+        additionalMaterials: prev.additionalMaterials.filter((m) => m.id !== id),
+        focusTimer: {
+          ...prev.focusTimer,
+          objectives: prev.focusTimer.objectives.filter((o) => o.additionalMaterialId !== id),
+        },
       }));
     },
     [update]
@@ -1072,17 +1215,19 @@ export function useTrackerStore() {
         chapterNo?: number;
         chapterPart?: ChapterPart;
         pastPaperSession?: string;
+        objectives: StudyObjectiveItem[];
         note: string;
         isBreak: boolean;
       }>
     ) => {
+      triggerHaptic('tap', 8);
       update((prev) => ({...prev, focusTimer: {...prev.focusTimer, ...patch}}));
     },
     [update]
   );
 
   const startPauseFocusTimer = useCallback(() => {
-    triggerHaptic(state.hapticsEnabled, 16);
+    triggerHaptic('confirm', 16);
     update((prev) => {
       const ft = prev.focusTimer;
       if (ft.running) {
@@ -1106,10 +1251,10 @@ export function useTrackerStore() {
         },
       };
     });
-  }, [state.hapticsEnabled, update]);
+  }, [update]);
 
   const resetFocusTimer = useCallback(() => {
-    triggerHaptic(state.hapticsEnabled, 10);
+    triggerHaptic('tap', 10);
     update((prev) => ({
       ...prev,
       focusTimer: {
@@ -1119,44 +1264,194 @@ export function useTrackerStore() {
         accumulatedMs: 0,
       },
     }));
-  }, [state.hapticsEnabled, update]);
+    window.CATrackerBridge?.cancelStudyNotification?.();
+  }, [update]);
+
+  const completeFocusSessionWithObjectives = useCallback(
+    (completedIds: string[], noteOverride?: string): number => {
+      const ft = state.focusTimer;
+      const elapsedMs =
+        ft.accumulatedMs + (ft.running && ft.startedAt ? Date.now() - ft.startedAt : 0);
+      const minutes = Math.max(1, Math.round(elapsedMs / 60000));
+      const now = new Date();
+      const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const startTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const doneSet = new Set(completedIds);
+
+      const finalObjectives: StudyObjectiveItem[] = ft.objectives.map((obj) => ({
+        ...obj,
+        completed: doneSet.has(obj.id),
+      }));
+
+      triggerHaptic('confirm', [16, 28, 16]);
+      update((prev) => {
+        // 1. Update Paper checklist / past papers for completed base syllabus objectives
+        let nextPrep = {...prev.paperPrep};
+        const targetPaperId = ft.paperId;
+        const prep = nextPrep[targetPaperId];
+        const roundNo = prep ? prep.activeRoundView : 0;
+
+        if (prep) {
+          let updatedPrep: PaperPrepState = prep;
+          const completedChapterParts = finalObjectives.filter(
+            (o) =>
+              o.completed &&
+              o.kind === 'chapterPart' &&
+              typeof o.chapterNo === 'number' &&
+              o.chapterPart
+          );
+          const completedPastPapers = finalObjectives.filter(
+            (o) => o.completed && o.kind === 'pastPaper' && o.pastPaperSession
+          );
+
+          if (completedChapterParts.length > 0 || completedPastPapers.length > 0) {
+            if (roundNo === 0) {
+              const nextChapters = {...updatedPrep.chapters};
+              for (const o of completedChapterParts) {
+                const cNo = o.chapterNo!;
+                const cur = nextChapters[cNo] || {
+                  contents: false,
+                  interactive: false,
+                  selfTest: false,
+                };
+                nextChapters[cNo] = {...cur, [o.chapterPart!]: true};
+              }
+              const nextPP = new Set(updatedPrep.pastPapers);
+              for (const o of completedPastPapers) {
+                nextPP.add(o.pastPaperSession!);
+              }
+              updatedPrep = {
+                ...updatedPrep,
+                chapters: nextChapters,
+                pastPapers: Array.from(nextPP),
+              };
+            } else {
+              const rounds = [...updatedPrep.revisionRounds];
+              const idx = roundNo - 1;
+              if (rounds[idx]) {
+                const r = rounds[idx];
+                const nextChapters = {...r.chapters};
+                for (const o of completedChapterParts) {
+                  const cNo = o.chapterNo!;
+                  const cur = nextChapters[cNo] || {
+                    contents: false,
+                    interactive: false,
+                    selfTest: false,
+                  };
+                  nextChapters[cNo] = {...cur, [o.chapterPart!]: true};
+                }
+                const nextPP = new Set(r.pastPapers);
+                for (const o of completedPastPapers) {
+                  nextPP.add(o.pastPaperSession!);
+                }
+                rounds[idx] = {
+                  ...r,
+                  chapters: nextChapters,
+                  pastPapers: Array.from(nextPP),
+                };
+                updatedPrep = {...updatedPrep, revisionRounds: rounds};
+              }
+            }
+            nextPrep = {...nextPrep, [targetPaperId]: updatedPrep};
+          }
+        }
+
+        // 2. Update Additional materials (tracked completely separately from base %)
+        const addIdsPlanned = new Set(
+          finalObjectives
+            .filter((o) => o.kind === 'additional' && o.additionalMaterialId)
+            .map((o) => o.additionalMaterialId!)
+        );
+        const addIdsDone = new Set(
+          finalObjectives
+            .filter((o) => o.completed && o.kind === 'additional' && o.additionalMaterialId)
+            .map((o) => o.additionalMaterialId!)
+        );
+        const minsPerAdd =
+          addIdsPlanned.size > 0 ? Math.max(1, Math.round(minutes / addIdsPlanned.size)) : 0;
+
+        const nextAdditional = prev.additionalMaterials.map((m) => {
+          if (!addIdsPlanned.has(m.id)) return m;
+          return {
+            ...m,
+            totalMinutes: m.totalMinutes + minsPerAdd,
+            completed: addIdsDone.has(m.id) ? true : m.completed,
+          };
+        });
+
+        // 3. Append connected StudyLogEntry with granular objective outcomes
+        const newLog: StudyLogEntry = {
+          id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          date,
+          startTime,
+          durationMinutes: minutes,
+          paperId: ft.paperId,
+          kind: ft.kind,
+          chapterNo: ft.kind === 'chapter' ? ft.chapterNo : undefined,
+          chapterPart: ft.kind === 'chapter' ? ft.chapterPart : undefined,
+          pastPaperSession:
+            ft.kind === 'pastPaper' || ft.kind === 'caseStudy' ? ft.pastPaperSession : undefined,
+          objectives: finalObjectives.length > 0 ? finalObjectives : undefined,
+          sourceRoundNo: roundNo,
+          note:
+            (noteOverride !== undefined ? noteOverride.trim() : ft.note.trim()) ||
+            `${ft.mode === 'pomodoro' ? 'Pomodoro' : ft.mode === 'deepWork' ? 'Deep flow' : 'Focus'} session`,
+          source: 'focus',
+          createdAt: new Date().toISOString(),
+        };
+
+        return {
+          ...prev,
+          paperPrep: nextPrep,
+          additionalMaterials: nextAdditional,
+          studyLogs: [newLog, ...prev.studyLogs],
+          focusTimer: {
+            ...prev.focusTimer,
+            running: false,
+            startedAt: null,
+            accumulatedMs: 0,
+          },
+        };
+      });
+
+      window.CATrackerBridge?.cancelStudyNotification?.();
+      return minutes;
+    },
+    [state.focusTimer, update]
+  );
 
   const saveAndResetFocusTimer = useCallback(() => {
-    const ft = state.focusTimer;
-    const elapsedMs = ft.accumulatedMs + (ft.running && ft.startedAt ? Date.now() - ft.startedAt : 0);
-    const minutes = Math.max(1, Math.round(elapsedMs / 60000));
-    const now = new Date();
-    const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const startTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const doneIds = state.focusTimer.objectives.map((o) => o.id);
+    return completeFocusSessionWithObjectives(doneIds);
+  }, [state.focusTimer.objectives, completeFocusSessionWithObjectives]);
 
-    addStudyLog({
-      date,
-      startTime,
-      durationMinutes: minutes,
-      paperId: ft.paperId,
-      kind: ft.kind,
-      chapterNo: ft.kind === 'chapter' ? ft.chapterNo : undefined,
-      chapterPart: ft.kind === 'chapter' ? ft.chapterPart : undefined,
-      pastPaperSession: ft.kind === 'pastPaper' || ft.kind === 'caseStudy' ? ft.pastPaperSession : undefined,
-      note: ft.note || (ft.isBreak ? 'Short break' : `${ft.mode === 'pomodoro' ? 'Pomodoro' : ft.mode === 'deepWork' ? 'Deep work' : 'Focus'} session`),
-      source: 'focus',
-    });
-
-    resetFocusTimer();
-    return minutes;
-  }, [state.focusTimer, addStudyLog, resetFocusTimer]);
+  const setStudyNotificationsEnabled = useCallback(
+    (enabled: boolean) => {
+      triggerHaptic('tap', 10);
+      if (!enabled) {
+        window.CATrackerBridge?.cancelStudyNotification?.();
+      }
+      update((prev) => ({...prev, studyNotificationsEnabled: enabled}));
+    },
+    [update]
+  );
 
   // Settings
-  const setThemeMode = useCallback((themeMode: ThemeMode) => update((prev) => ({...prev, themeMode})), [update]);
+  const setThemeMode = useCallback(
+    (themeMode: ThemeMode) => {
+      triggerHaptic('tap', 10);
+      update((prev) => ({...prev, themeMode}));
+    },
+    [update]
+  );
+
   const setColorPalette = useCallback(
-    (colorPalette: ColorPalette) => update((prev) => ({...prev, colorPalette})),
+    (colorPalette: ColorPalette) => {
+      triggerHaptic('tap', 12);
+      update((prev) => ({...prev, colorPalette}));
+    },
     [update]
   );
-  const setHapticsEnabled = useCallback(
-    (hapticsEnabled: boolean) => update((prev) => ({...prev, hapticsEnabled})),
-    [update]
-  );
-  const setIconShape = useCallback((iconShape: WidgetIconShape) => update((prev) => ({...prev, iconShape})), [update]);
 
   const updateReleaseConfig = useCallback(
     (patch: Partial<TrackerState['releaseConfig']>) =>
@@ -1164,51 +1459,62 @@ export function useTrackerStore() {
     [update]
   );
 
-  const toggleVerificationStep = useCallback(
-    (stepId: string) =>
-      update((prev) => {
-        const exists = prev.verificationChecklist.stepsDone.includes(stepId);
-        return {
-          ...prev,
-          verificationChecklist: {
-            stepsDone: exists
-              ? prev.verificationChecklist.stepsDone.filter((s) => s !== stepId)
-              : [...prev.verificationChecklist.stepsDone, stepId],
-          },
-        };
-      }),
-    [update]
-  );
-
-  // Import / Export / Reset
+  // Structured Local Backup Export / Import (captures 100% of app data)
   const exportJson = useCallback(() => {
-    const payload = JSON.stringify(state, null, 2);
+    const filename = `ca-tracker-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    const envelope = {
+      _backupFormat: 'ca-tracker-backup',
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      exportedAt: new Date().toISOString(),
+      summary: {
+        sessionsCount: state.sessions.length,
+        studyLogsCount: state.studyLogs.length,
+        additionalMaterialsCount: state.additionalMaterials.length,
+      },
+      data: state,
+    };
+    const payload = JSON.stringify(envelope, null, 2);
+    if (window.CATrackerBridge?.saveBackupFile) {
+      window.CATrackerBridge.saveBackupFile(filename, payload);
+      return;
+    }
     const blob = new Blob([payload], {type: 'application/json'});
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `ca-tracker-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+    window.dispatchEvent(
+      new CustomEvent('catracker-backup-saved', {detail: {ok: true, filename}})
+    );
   }, [state]);
 
-  const importJson = useCallback(
-    (jsonText: string): {ok: boolean; message: string} => {
-      try {
-        const parsed = JSON.parse(jsonText);
-        const migrated = migrateState(parsed);
-        setState(migrated);
-        return {ok: true, message: 'Backup imported and migrated cleanly.'};
-      } catch {
-        return {ok: false, message: 'Invalid backup JSON file.'};
+  const importJson = useCallback((jsonText: string): {ok: boolean; message: string} => {
+    try {
+      const parsed = JSON.parse(jsonText);
+      if (!parsed || typeof parsed !== 'object') {
+        triggerHaptic('reject', 20);
+        return {ok: false, message: 'Backup file is empty or unreadable.'};
       }
-    },
-    []
-  );
+      const migrated = migrateState(parsed);
+      setState(migrated);
+      triggerHaptic('confirm', 16);
+      return {
+        ok: true,
+        message: `Restored ${migrated.sessions.length} session(s), ${migrated.studyLogs.length} study log(s), and ${migrated.additionalMaterials.length} extra material(s).`,
+      };
+    } catch {
+      triggerHaptic('reject', 20);
+      return {ok: false, message: 'Invalid backup JSON file.'};
+    }
+  }, []);
 
   const resetAllData = useCallback(() => {
+    triggerHaptic('reject', [20, 30, 20]);
+    window.CATrackerBridge?.cancelStudyNotification?.();
     setState(createInitialSeedState());
   }, []);
 
@@ -1225,12 +1531,15 @@ export function useTrackerStore() {
     setPaperTargetHours,
     setActiveRoundView,
     startRevisionRound,
+    deleteRevisionRound,
     addPastPaperSession,
     removePastPaperSession,
     updateUpcomingSessionDate,
+    updateExamSession,
     upsertSessionEntry,
     removeSessionEntry,
     addExamSession,
+    setActiveUpcomingSession,
     advanceToNovember2027,
     addImprovementPoint,
     toggleImprovementPoint,
@@ -1238,16 +1547,18 @@ export function useTrackerStore() {
     addStudyLog,
     updateStudyLog,
     deleteStudyLog,
+    addAdditionalMaterial,
+    toggleAdditionalMaterial,
+    deleteAdditionalMaterial,
     setFocusConfig,
     startPauseFocusTimer,
     resetFocusTimer,
     saveAndResetFocusTimer,
+    completeFocusSessionWithObjectives,
+    setStudyNotificationsEnabled,
     setThemeMode,
     setColorPalette,
-    setHapticsEnabled,
-    setIconShape,
     updateReleaseConfig,
-    toggleVerificationStep,
     exportJson,
     importJson,
     resetAllData,

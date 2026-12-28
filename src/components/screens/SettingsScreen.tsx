@@ -1,101 +1,101 @@
-import React, {useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {
-  Check,
+  CheckCircle2,
   Download,
-  ExternalLink,
   KeyRound,
   Moon,
+  Pencil,
   RefreshCw,
   ShieldAlert,
   Smartphone,
   Sun,
   Upload,
+  UserRound,
 } from 'lucide-react';
-import {ANDROID_VERIFICATION_ARTICLE_URL} from '../../data/icabCurriculum';
 import {ColorPalette, ThemeMode, TrackerState} from '../../types/icab';
-import {ContainedLoader, ExpressiveProgress} from '../m3/M3Controls';
+import {ContainedLoader, PhoneBottomSheet} from '../m3/M3Controls';
+import {M3ConfirmDialog} from '../m3/M3Pickers';
 
 interface SettingsScreenProps {
   state: TrackerState;
   onUpdatePersonalInfo: (
-    patch: Partial<Pick<TrackerState['articleship'], 'fullName' | 'icabRegNo' | 'firmName' | 'principalName'>>
+    patch: Partial<
+      Pick<TrackerState['articleship'], 'fullName' | 'icabRegNo' | 'firmName' | 'principalName'>
+    >
   ) => void;
   onSetTheme: (mode: ThemeMode) => void;
   onSetColorPalette: (palette: ColorPalette) => void;
-  onSetHaptics: (enabled: boolean) => void;
   onUpdateReleaseConfig: (patch: Partial<TrackerState['releaseConfig']>) => void;
-  onToggleVerificationStep: (stepId: string) => void;
   onExport: () => void;
   onImport: (text: string) => {ok: boolean; message: string};
   onReopenSetup: () => void;
   onResetAll: () => void;
 }
 
-const VERIFICATION_STEPS = [
-  {
-    id: 'step-1',
-    title: 'Create limited-distribution developer account',
-    desc: 'Register for the free tier in Google Play Console before Android developer verification expands globally in January 2027.',
-  },
-  {
-    id: 'step-2',
-    title: 'Verify identity once',
-    desc: 'Complete developer identity confirmation (no public store listing needed for personal sideloaded builds).',
-  },
-  {
-    id: 'step-3',
-    title: 'Register package name com.catracker.app',
-    desc: 'Bind your exact package name and release signing key SHA-256 fingerprint so updates install smoothly over old builds.',
-  },
-  {
-    id: 'step-4',
-    title: 'Keep offline keystore backup',
-    desc: 'Store your .jks file and passwords offline (password manager + encrypted USB) — GitHub Actions secrets cannot be read back.',
-  },
-];
-
 export function SettingsScreen({
   state,
   onUpdatePersonalInfo,
   onSetTheme,
   onSetColorPalette,
-  onSetHaptics,
   onUpdateReleaseConfig,
-  onToggleVerificationStep,
   onExport,
   onImport,
   onReopenSetup,
   onResetAll,
 }: SettingsScreenProps) {
   const fileRef = useRef<HTMLInputElement>(null);
-  const [importFeedback, setImportFeedback] = useState<string | null>(null);
-  const [updateState, setUpdateState] = useState<
-    'idle' | 'checking' | 'available' | 'downloading' | 'ready'
-  >('idle');
-  const [downloadPct, setDownloadPct] = useState(0);
+  const [backupFeedback, setBackupFeedback] = useState<string | null>(null);
+  const [updateState, setUpdateState] = useState<'idle' | 'checking' | 'upToDate'>('idle');
+
+  // Personal info edit bottom sheet (details stay private behind button)
+  const [profileSheetOpen, setProfileSheetOpen] = useState(false);
+  const [nameDraft, setNameDraft] = useState(state.articleship.fullName);
+  const [regDraft, setRegDraft] = useState(state.articleship.icabRegNo);
+  const [firmDraft, setFirmDraft] = useState(state.articleship.firmName);
+  const [principalDraft, setPrincipalDraft] = useState(state.articleship.principalName);
+
+  // Reset confirmation dialog
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+
+  // Listen for native Android backup save confirmation
+  useEffect(() => {
+    const onSaved = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ok?: boolean; filename?: string}>).detail;
+      if (detail?.ok) {
+        setBackupFeedback(`Backup saved${detail.filename ? `: ${detail.filename}` : ''}`);
+      } else {
+        setBackupFeedback('Backup export cancelled.');
+      }
+      setTimeout(() => setBackupFeedback(null), 3200);
+    };
+    window.addEventListener('catracker-backup-saved', onSaved);
+    return () => window.removeEventListener('catracker-backup-saved', onSaved);
+  }, []);
+
+  const openProfileEditor = () => {
+    setNameDraft(state.articleship.fullName);
+    setRegDraft(state.articleship.icabRegNo);
+    setFirmDraft(state.articleship.firmName);
+    setPrincipalDraft(state.articleship.principalName);
+    setProfileSheetOpen(true);
+  };
+
+  const saveProfile = () => {
+    onUpdatePersonalInfo({
+      fullName: nameDraft.trim(),
+      icabRegNo: regDraft.trim(),
+      firmName: firmDraft.trim(),
+      principalName: principalDraft.trim(),
+    });
+    setProfileSheetOpen(false);
+  };
 
   const handleCheckUpdates = () => {
     setUpdateState('checking');
-    setDownloadPct(0);
     setTimeout(() => {
       onUpdateReleaseConfig({lastCheckedAt: new Date().toLocaleTimeString()});
-      setUpdateState('available');
-    }, 900);
-  };
-
-  const handleSimulateDownload = () => {
-    setUpdateState('downloading');
-    setDownloadPct(8);
-    const id = setInterval(() => {
-      setDownloadPct((p) => {
-        if (p >= 100) {
-          clearInterval(id);
-          setUpdateState('ready');
-          return 100;
-        }
-        return Math.min(100, p + 18);
-      });
-    }, 280);
+      setUpdateState('upToDate');
+    }, 650);
   };
 
   const handleFileImport = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -104,104 +104,72 @@ export function SettingsScreen({
     const reader = new FileReader();
     reader.onload = () => {
       const res = onImport(String(reader.result || ''));
-      setImportFeedback(res.message);
-      setTimeout(() => setImportFeedback(null), 3200);
+      setBackupFeedback(res.message);
+      setTimeout(() => setBackupFeedback(null), 3200);
     };
     reader.readAsText(file);
     e.target.value = '';
   };
 
+  const displayName = state.articleship.fullName?.trim() || 'ICAB Student';
+  const displayMeta = [state.articleship.firmName?.trim(), state.articleship.icabRegNo?.trim()]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
     <div className="space-y-4 pb-28">
       <div className="pt-1">
-        <h1 className="text-[22px] font-bold tracking-tight">Settings</h1>
+        <h1 className="text-[24px] font-extrabold font-display tracking-tight">Settings</h1>
         <p className="text-[12px] mt-0.5" style={{color: 'var(--m3-on-surface-variant)'}}>
-          Profile, theme, colors, updates & backups
+          Profile, theme, updates & backups
         </p>
       </div>
 
-      {/* Personal Profile (Editable anytime after first-time setup) */}
+      {/* Personal Information (compact private entry -> opens edit sheet) */}
       <section
-        className="rounded-[24px] p-4 space-y-2.5"
+        className="rounded-[26px] p-4 flex items-center justify-between gap-3"
         style={{backgroundColor: 'var(--m3-surface-container-low)'}}
       >
-        <div className="text-[13px] font-bold">Personal information</div>
-
-        <div>
-          <label className="text-[11px] font-medium block mb-1" style={{color: 'var(--m3-on-surface-variant)'}}>
-            Full name
-          </label>
-          <input
-            type="text"
-            value={state.articleship.fullName}
-            onChange={(e) => onUpdatePersonalInfo({fullName: e.target.value})}
-            placeholder="Your full name"
-            className="w-full h-9 px-3 rounded-xl text-[12px] border outline-none"
+        <div className="flex items-center gap-3 min-w-0">
+          <div
+            className="w-11 h-11 rounded-[18px] flex items-center justify-center shrink-0"
             style={{
-              backgroundColor: 'var(--m3-surface-container-lowest)',
-              borderColor: 'var(--m3-outline-variant)',
+              backgroundColor: 'var(--m3-primary-container)',
+              color: 'var(--m3-on-primary-container)',
             }}
-          />
+          >
+            <UserRound className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[14px] font-bold truncate">{displayName}</div>
+            <div
+              className="text-[11.5px] truncate"
+              style={{color: 'var(--m3-on-surface-variant)'}}
+            >
+              {displayMeta || 'Personal information hidden'}
+            </div>
+          </div>
         </div>
-
-        <div>
-          <label className="text-[11px] font-medium block mb-1" style={{color: 'var(--m3-on-surface-variant)'}}>
-            ICAB Registration No.
-          </label>
-          <input
-            type="text"
-            value={state.articleship.icabRegNo}
-            onChange={(e) => onUpdatePersonalInfo({icabRegNo: e.target.value})}
-            placeholder="Your registration number"
-            className="w-full h-9 px-3 rounded-xl text-[12px] border outline-none tabular-nums-expressive"
-            style={{
-              backgroundColor: 'var(--m3-surface-container-lowest)',
-              borderColor: 'var(--m3-outline-variant)',
-            }}
-          />
-        </div>
-
-        <div>
-          <label className="text-[11px] font-medium block mb-1" style={{color: 'var(--m3-on-surface-variant)'}}>
-            Firm name
-          </label>
-          <input
-            type="text"
-            value={state.articleship.firmName}
-            onChange={(e) => onUpdatePersonalInfo({firmName: e.target.value})}
-            placeholder="Training firm name"
-            className="w-full h-9 px-3 rounded-xl text-[12px] border outline-none"
-            style={{
-              backgroundColor: 'var(--m3-surface-container-lowest)',
-              borderColor: 'var(--m3-outline-variant)',
-            }}
-          />
-        </div>
-
-        <div>
-          <label className="text-[11px] font-medium block mb-1" style={{color: 'var(--m3-on-surface-variant)'}}>
-            Principal name
-          </label>
-          <input
-            type="text"
-            value={state.articleship.principalName}
-            onChange={(e) => onUpdatePersonalInfo({principalName: e.target.value})}
-            placeholder="Principal FCA name"
-            className="w-full h-9 px-3 rounded-xl text-[12px] border outline-none"
-            style={{
-              backgroundColor: 'var(--m3-surface-container-lowest)',
-              borderColor: 'var(--m3-outline-variant)',
-            }}
-          />
-        </div>
+        <button
+          type="button"
+          onClick={openProfileEditor}
+          className="h-9 px-3.5 rounded-full text-[11.5px] font-bold flex items-center gap-1.5 shrink-0 press-scale"
+          style={{
+            backgroundColor: 'var(--m3-surface-container-highest)',
+            color: 'var(--m3-on-surface)',
+          }}
+        >
+          <Pencil className="w-3.5 h-3.5" />
+          Edit
+        </button>
       </section>
 
-      {/* Appearance: Theme + Color Palette (CA / System) — Always Expressive motion */}
+      {/* Appearance: Theme + Color Palette (CA / System Dynamic) */}
       <section
-        className="rounded-[24px] p-4 space-y-3"
+        className="rounded-[26px] p-4 space-y-3.5"
         style={{backgroundColor: 'var(--m3-surface-container-low)'}}
       >
-        <div className="text-[13px] font-bold">Appearance</div>
+        <div className="text-[13.5px] font-bold font-display">Appearance</div>
         <div
           className="grid grid-cols-3 gap-1 p-1 rounded-full"
           style={{backgroundColor: 'var(--m3-surface-container-high)'}}
@@ -220,9 +188,11 @@ export function SettingsScreen({
                 key={item.id}
                 type="button"
                 onClick={() => onSetTheme(item.id)}
-                className="h-9 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-all"
+                className="h-9 rounded-full text-[11.5px] font-bold flex items-center justify-center gap-1.5 transition-all press-scale"
                 style={{
-                  backgroundColor: active ? 'var(--m3-surface-container-lowest)' : 'transparent',
+                  backgroundColor: active
+                    ? 'var(--m3-surface-container-lowest)'
+                    : 'transparent',
                   color: active ? 'var(--m3-on-surface)' : 'var(--m3-on-surface-variant)',
                 }}
               >
@@ -233,15 +203,10 @@ export function SettingsScreen({
           })}
         </div>
 
-        {/* Color Palette: CA (crimson) vs System (Material 3 Expressive dynamic) */}
-        <div className="space-y-1.5 pt-1">
-          <div className="flex items-center justify-between">
-            <span className="text-[12px] font-medium">Color theme</span>
-            <span className="text-[10px]" style={{color: 'var(--m3-on-surface-variant)'}}>
-              Always expressive motion
-            </span>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
+        {/* Color Palette: CA (ICAB crimson) vs System (Dynamic Material You wallpaper colors) */}
+        <div className="space-y-2 pt-0.5">
+          <span className="text-[12px] font-semibold block">Color theme</span>
+          <div className="grid grid-cols-2 gap-2.5">
             {(
               [
                 {id: 'ca', label: 'CA', desc: 'ICAB crimson', swatch: '#9A141A'},
@@ -254,7 +219,7 @@ export function SettingsScreen({
                   key={opt.id}
                   type="button"
                   onClick={() => onSetColorPalette(opt.id)}
-                  className="p-2.5 rounded-2xl border flex items-center gap-2.5 text-left transition-all press-scale"
+                  className="p-3 rounded-[20px] border flex items-center gap-2.5 text-left transition-all press-scale"
                   style={{
                     backgroundColor: active
                       ? 'var(--m3-primary-container)'
@@ -267,124 +232,88 @@ export function SettingsScreen({
                 >
                   <span
                     className="w-6 h-6 rounded-full shrink-0 ring-2 ring-white/50"
-                    style={{backgroundColor: opt.swatch}}
+                    style={{
+                      background:
+                        opt.id === 'system'
+                          ? 'linear-gradient(135deg, #2D5D73 0%, #6D5E0F 55%, #4F5B92 100%)'
+                          : opt.swatch,
+                    }}
                   />
                   <div className="min-w-0">
-                    <div className="text-[12px] font-bold leading-tight">{opt.label}</div>
-                    <div className="text-[10px] opacity-80 truncate">{opt.desc}</div>
+                    <div className="text-[12.5px] font-bold leading-tight">{opt.label}</div>
+                    <div className="text-[10.5px] opacity-80 truncate">{opt.desc}</div>
                   </div>
                 </button>
               );
             })}
           </div>
-        </div>
-
-        <div className="flex items-center justify-between pt-0.5">
-          <span className="text-[12px] font-medium">Haptic feedback</span>
-          <button
-            type="button"
-            onClick={() => onSetHaptics(!state.hapticsEnabled)}
-            className="h-7 px-3 rounded-full text-[11px] font-semibold"
-            style={{
-              backgroundColor: state.hapticsEnabled
-                ? 'var(--m3-primary)'
-                : 'var(--m3-surface-container-high)',
-              color: state.hapticsEnabled
-                ? 'var(--m3-on-primary)'
-                : 'var(--m3-on-surface-variant)',
-            }}
-          >
-            {state.hapticsEnabled ? 'On' : 'Off'}
-          </button>
+          <p className="text-[11px] leading-snug" style={{color: 'var(--m3-on-surface-variant)'}}>
+            System matches your Android 12+ wallpaper palette automatically.
+          </p>
         </div>
       </section>
 
-      {/* In-App Updater (Zero GitHub API rate limit) */}
+      {/* App Updates (clean: version, Check button, release notes & in-section download progress) */}
       <section
-        className="rounded-[24px] p-4 space-y-3"
+        className="rounded-[26px] p-4 space-y-3"
         style={{backgroundColor: 'var(--m3-surface-container-low)'}}
       >
-        <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center justify-between gap-2">
           <div>
-            <div className="text-[13px] font-bold">App updates</div>
-            <div className="text-[11px]" style={{color: 'var(--m3-on-surface-variant)'}}>
-              v{state.releaseConfig.currentVersion} · Direct GitHub Releases (no API limit)
+            <div className="text-[13.5px] font-bold font-display">App updates</div>
+            <div
+              className="text-[11.5px] tabular-nums-expressive"
+              style={{color: 'var(--m3-on-surface-variant)'}}
+            >
+              Installed version v{state.releaseConfig.currentVersion}
             </div>
           </div>
           <button
             type="button"
             onClick={handleCheckUpdates}
-            className="h-8 px-3 rounded-full text-[11px] font-semibold flex items-center gap-1.5 press-scale"
+            disabled={updateState === 'checking'}
+            className="h-9 px-4 rounded-full text-[12px] font-bold flex items-center gap-1.5 press-scale disabled:opacity-60"
             style={{
               backgroundColor: 'var(--m3-primary)',
               color: 'var(--m3-on-primary)',
             }}
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className={`w-3.5 h-3.5 ${updateState === 'checking' ? 'animate-spin' : ''}`} />
             Check
           </button>
         </div>
 
-        <input
-          type="text"
-          value={state.releaseConfig.repoUrl}
-          onChange={(e) => onUpdateReleaseConfig({repoUrl: e.target.value})}
-          placeholder="GitHub repository URL"
-          className="w-full h-9 px-3 rounded-xl text-[11px] border outline-none"
-          style={{
-            backgroundColor: 'var(--m3-surface-container-lowest)',
-            borderColor: 'var(--m3-outline-variant)',
-          }}
-        />
+        {updateState === 'checking' && (
+          <ContainedLoader size="sm" label="Checking for latest release..." />
+        )}
 
-        {updateState === 'checking' && <ContainedLoader size="sm" label="Reading releases.atom feed..." />}
-
-        {(updateState === 'available' || updateState === 'downloading' || updateState === 'ready') && (
+        {updateState === 'upToDate' && (
           <div
-            className="rounded-2xl p-3 space-y-2"
-            style={{backgroundColor: 'var(--m3-surface-container-high)'}}
+            className="rounded-[20px] p-3.5 flex items-center gap-2.5 text-[12px] font-semibold"
+            style={{
+              backgroundColor: 'var(--m3-success-container)',
+              color: 'var(--m3-on-success-container)',
+            }}
           >
-            <div className="text-[12px] font-bold">Preview: Release v1.1.0</div>
-            <p className="text-[11px] leading-relaxed" style={{color: 'var(--m3-on-surface-variant)'}}>
-              Summary notes: Improved Remote Compose sundial widget frame pacing, Room migration
-              safety check, and updated May 2027 countdown formatting.
-            </p>
-            {updateState === 'available' && (
-              <button
-                type="button"
-                onClick={handleSimulateDownload}
-                className="h-8 px-3.5 rounded-full text-[11px] font-semibold press-scale"
-                style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
-              >
-                Download APK preview
-              </button>
-            )}
-            {updateState === 'downloading' && (
-              <div className="space-y-1">
-                <ExpressiveProgress value={downloadPct} height={8} />
-                <div className="text-[11px] tabular-nums-expressive">Downloading... {downloadPct}%</div>
-              </div>
-            )}
-            {updateState === 'ready' && (
-              <div className="text-[11px] font-semibold" style={{color: 'var(--m3-success)'}}>
-                Package verified (same signing key) — ready to install over existing data.
-              </div>
-            )}
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>
+              You are running v{state.releaseConfig.currentVersion}. No newer release is queued yet.
+            </span>
           </div>
         )}
       </section>
 
-      {/* Data Safety, Export / Import & Signing Key Reminder */}
+      {/* Data Safety, Export / Import */}
       <section
-        className="rounded-[24px] p-4 space-y-3"
+        className="rounded-[26px] p-4 space-y-3"
         style={{backgroundColor: 'var(--m3-surface-container-low)'}}
       >
-        <div className="text-[13px] font-bold">Data safety & backups</div>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="text-[13.5px] font-bold font-display">Data safety & backups</div>
+        <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
             onClick={onExport}
-            className="h-10 rounded-2xl text-[12px] font-semibold flex items-center justify-center gap-1.5 press-scale"
+            className="h-11 rounded-[18px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 press-scale"
             style={{
               backgroundColor: 'var(--m3-primary-container)',
               color: 'var(--m3-on-primary-container)',
@@ -396,7 +325,7 @@ export function SettingsScreen({
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            className="h-10 rounded-2xl text-[12px] font-semibold flex items-center justify-center gap-1.5 press-scale"
+            className="h-11 rounded-[18px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 press-scale"
             style={{
               backgroundColor: 'var(--m3-secondary-container)',
               color: 'var(--m3-on-secondary-container)',
@@ -405,17 +334,23 @@ export function SettingsScreen({
             <Upload className="w-4 h-4" />
             Import JSON
           </button>
-          <input ref={fileRef} type="file" accept=".json,application/json" onChange={handleFileImport} className="hidden" />
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={handleFileImport}
+            className="hidden"
+          />
         </div>
 
-        {importFeedback && (
+        {backupFeedback && (
           <div className="text-[12px] font-semibold" style={{color: 'var(--m3-success)'}}>
-            {importFeedback}
+            {backupFeedback}
           </div>
         )}
 
         <div
-          className="rounded-2xl p-3 flex items-start gap-2.5 text-[11px]"
+          className="rounded-[20px] p-3 flex items-start gap-2.5 text-[11px]"
           style={{
             backgroundColor: 'var(--m3-tertiary-container)',
             color: 'var(--m3-on-tertiary-container)',
@@ -423,10 +358,10 @@ export function SettingsScreen({
         >
           <KeyRound className="w-4 h-4 mt-0.5 shrink-0" />
           <div className="space-y-1">
-            <div className="font-bold">Keep an offline copy of your signing key</div>
+            <div className="font-bold">Keep an offline backup regularly</div>
             <p className="opacity-90 leading-relaxed">
-              GitHub Actions secrets cannot be read back after saving. Back up your keystore (.jks)
-              and passwords offline so future signed updates keep all your ICAB data.
+              Your progress lives offline on this device. Export a JSON backup anytime before
+              reinstalling or switching phones.
             </p>
             <button
               type="button"
@@ -435,11 +370,11 @@ export function SettingsScreen({
                   offlineKeyAcknowledged: !state.releaseConfig.offlineKeyAcknowledged,
                 })
               }
-              className="font-semibold underline pt-0.5"
+              className="font-bold underline pt-0.5"
             >
               {state.releaseConfig.offlineKeyAcknowledged
-                ? 'Acknowledged — offline copy stored'
-                : 'Mark offline backup done'}
+                ? 'Acknowledged — backup noted'
+                : 'Mark backup reminder done'}
             </button>
           </div>
         </div>
@@ -448,7 +383,7 @@ export function SettingsScreen({
           <button
             type="button"
             onClick={onReopenSetup}
-            className="text-[11px] font-semibold flex items-center gap-1 hover:opacity-100"
+            className="text-[12px] font-semibold flex items-center gap-1.5 press-scale"
             style={{color: 'var(--m3-primary)'}}
           >
             <Smartphone className="w-3.5 h-3.5" />
@@ -457,8 +392,8 @@ export function SettingsScreen({
 
           <button
             type="button"
-            onClick={onResetAll}
-            className="text-[11px] font-semibold flex items-center gap-1 opacity-75 hover:opacity-100"
+            onClick={() => setConfirmResetOpen(true)}
+            className="text-[12px] font-semibold flex items-center gap-1 opacity-85 hover:opacity-100 press-scale"
             style={{color: 'var(--m3-error)'}}
           >
             <ShieldAlert className="w-3.5 h-3.5" />
@@ -467,63 +402,129 @@ export function SettingsScreen({
         </div>
       </section>
 
-      {/* Android Developer Verification Walkthrough (Jan 2027) */}
-      <section
-        className="rounded-[24px] p-4 space-y-3"
-        style={{backgroundColor: 'var(--m3-surface-container-low)'}}
+      {/* Edit Personal Information Bottom Sheet */}
+      <PhoneBottomSheet
+        open={profileSheetOpen}
+        onClose={() => setProfileSheetOpen(false)}
+        title="Edit personal information"
+        subtitle="Displayed in your Journey welcome header"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setProfileSheetOpen(false)}
+              className="px-4 py-2 text-sm font-medium rounded-full"
+              style={{color: 'var(--m3-primary)'}}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={saveProfile}
+              className="px-5 py-2 text-sm font-bold rounded-full press-scale"
+              style={{
+                backgroundColor: 'var(--m3-primary)',
+                color: 'var(--m3-on-primary)',
+              }}
+            >
+              Save
+            </button>
+          </>
+        }
       >
-        <div className="flex items-start justify-between gap-2">
+        <div className="space-y-3 py-1">
           <div>
-            <div className="text-[13px] font-bold">Android verification setup</div>
-            <div className="text-[11px]" style={{color: 'var(--m3-on-surface-variant)'}}>
-              Register com.catracker.app before first install
-            </div>
+            <label
+              className="text-[11px] font-semibold block mb-1"
+              style={{color: 'var(--m3-on-surface-variant)'}}
+            >
+              Full name
+            </label>
+            <input
+              type="text"
+              value={nameDraft}
+              onChange={(e) => setNameDraft(e.target.value)}
+              placeholder="Your full name"
+              className="w-full h-11 px-3.5 rounded-[16px] text-[13px] border outline-none"
+              style={{
+                backgroundColor: 'var(--m3-surface-container-lowest)',
+                borderColor: 'var(--m3-outline-variant)',
+              }}
+            />
           </div>
-          <a
-            href={ANDROID_VERIFICATION_ARTICLE_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="text-[11px] font-semibold flex items-center gap-1 shrink-0"
-            style={{color: 'var(--m3-primary)'}}
-          >
-            Guide
-            <ExternalLink className="w-3 h-3" />
-          </a>
-        </div>
 
-        <div className="space-y-1.5">
-          {VERIFICATION_STEPS.map((st) => {
-            const done = state.verificationChecklist.stepsDone.includes(st.id);
-            return (
-              <button
-                key={st.id}
-                type="button"
-                onClick={() => onToggleVerificationStep(st.id)}
-                className="w-full text-left p-2.5 rounded-xl flex items-start gap-2.5 transition-colors"
-                style={{backgroundColor: 'var(--m3-surface-container-high)'}}
-              >
-                <span
-                  className="w-5 h-5 rounded-md flex items-center justify-center shrink-0 mt-0.5"
-                  style={{
-                    backgroundColor: done ? 'var(--m3-success)' : 'var(--m3-surface-container-lowest)',
-                    color: done ? 'var(--m3-on-success)' : 'transparent',
-                  }}
-                >
-                  <Check className="w-3.5 h-3.5" />
-                </span>
-                <div className="min-w-0">
-                  <div className={`text-[12px] font-semibold ${done ? 'line-through opacity-65' : ''}`}>
-                    {st.title}
-                  </div>
-                  <div className="text-[11px] leading-snug mt-0.5" style={{color: 'var(--m3-on-surface-variant)'}}>
-                    {st.desc}
-                  </div>
-                </div>
-              </button>
-            );
-          })}
+          <div>
+            <label
+              className="text-[11px] font-semibold block mb-1"
+              style={{color: 'var(--m3-on-surface-variant)'}}
+            >
+              ICAB Registration No.
+            </label>
+            <input
+              type="text"
+              value={regDraft}
+              onChange={(e) => setRegDraft(e.target.value)}
+              placeholder="Your registration number"
+              className="w-full h-11 px-3.5 rounded-[16px] text-[13px] border outline-none tabular-nums-expressive"
+              style={{
+                backgroundColor: 'var(--m3-surface-container-lowest)',
+                borderColor: 'var(--m3-outline-variant)',
+              }}
+            />
+          </div>
+
+          <div>
+            <label
+              className="text-[11px] font-semibold block mb-1"
+              style={{color: 'var(--m3-on-surface-variant)'}}
+            >
+              Firm name
+            </label>
+            <input
+              type="text"
+              value={firmDraft}
+              onChange={(e) => setFirmDraft(e.target.value)}
+              placeholder="Training firm name"
+              className="w-full h-11 px-3.5 rounded-[16px] text-[13px] border outline-none"
+              style={{
+                backgroundColor: 'var(--m3-surface-container-lowest)',
+                borderColor: 'var(--m3-outline-variant)',
+              }}
+            />
+          </div>
+
+          <div>
+            <label
+              className="text-[11px] font-semibold block mb-1"
+              style={{color: 'var(--m3-on-surface-variant)'}}
+            >
+              Principal name
+            </label>
+            <input
+              type="text"
+              value={principalDraft}
+              onChange={(e) => setPrincipalDraft(e.target.value)}
+              placeholder="Principal FCA name"
+              className="w-full h-11 px-3.5 rounded-[16px] text-[13px] border outline-none"
+              style={{
+                backgroundColor: 'var(--m3-surface-container-lowest)',
+                borderColor: 'var(--m3-outline-variant)',
+              }}
+            />
+          </div>
         </div>
-      </section>
+      </PhoneBottomSheet>
+
+      {/* Reset Confirmation Dialog */}
+      <M3ConfirmDialog
+        open={confirmResetOpen}
+        onClose={() => setConfirmResetOpen(false)}
+        onConfirm={onResetAll}
+        icon={<ShieldAlert className="w-6 h-6" />}
+        title="Reset all data?"
+        message="This clears your profile, passed papers, study logs, and session records from this device. Export a JSON backup first if you want to keep a copy."
+        confirmLabel="Reset everything"
+      />
     </div>
   );
 }

@@ -15,29 +15,15 @@ import {SessionsScreen} from './components/screens/SessionsScreen';
 import {SettingsScreen} from './components/screens/SettingsScreen';
 import {StudyScreen} from './components/screens/StudyScreen';
 import {WidgetsShowcase} from './components/widgets/WidgetsShowcase';
+import {PAPER_BY_ID} from './data/icabCurriculum';
 import {useTrackerStore} from './store/useTrackerStore';
-import {AppTab} from './types/icab';
+import {AppTab, PaperLevel} from './types/icab';
+import {runTopBackHandler} from './utils/backStack';
 import {
   computeArticleshipSummary,
   formatDisplayDate,
   formatShortDate,
 } from './utils/calculations';
-
-declare global {
-  interface Window {
-    CATrackerBridge?: {
-      isAndroidApp?: () => boolean;
-      syncWidget?: (
-        firm: string,
-        dates: string,
-        daysValue: number,
-        daysLabel: string,
-        progressPct: number,
-        statusText: string
-      ) => void;
-    };
-  }
-}
 
 const NAV_ITEMS: {id: AppTab; label: string; icon: typeof Compass}[] = [
   {id: 'journey', label: 'Journey', icon: Compass},
@@ -50,12 +36,32 @@ const NAV_ITEMS: {id: AppTab; label: string; icon: typeof Compass}[] = [
 export default function App() {
   const store = useTrackerStore();
   const [activeTab, setActiveTab] = useState<AppTab>('journey');
+  const [papersLevel, setPapersLevel] = useState<PaperLevel>('Certificate');
+  const [openPaperId, setOpenPaperId] = useState<string | null>(null);
   const needsOnboarding = !store.state.articleship.hasCompletedOnboarding;
 
   const isNativeAndroid =
     typeof window !== 'undefined' && Boolean(window.CATrackerBridge?.isAndroidApp?.());
 
-  // Sync live articleship state to the native Android Home Screen Sundial widget
+  // Global Android hardware/gesture Back handler:
+  // 1. Pop top open sheet, picker, confirm dialog, or onboarding step
+  // 2. Otherwise jump back to Journey tab
+  // 3. Only let Android close the app from the root Journey tab with no overlays open
+  useEffect(() => {
+    window.__caTrackerHandleBack = () => {
+      if (runTopBackHandler()) return true;
+      if (!needsOnboarding && activeTab !== 'journey') {
+        setActiveTab('journey');
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      window.__caTrackerHandleBack = undefined;
+    };
+  }, [activeTab, needsOnboarding]);
+
+  // Sync live articleship state to the native Android Home Screen widget
   useEffect(() => {
     const sync = window.CATrackerBridge?.syncWidget;
     if (!sync) return;
@@ -75,11 +81,32 @@ export default function App() {
         ? 'Completed'
         : `${Math.round(summary.progressPct)}% elapsed`;
     try {
-      sync(store.state.articleship.firmName || 'ICAB Articleship', dates, daysVal, daysLabel, summary.progressPct, statusText);
+      sync(
+        store.state.articleship.firmName || 'ICAB Training Period',
+        dates,
+        daysVal,
+        daysLabel,
+        summary.progressPct,
+        statusText,
+        summary.elapsedDays,
+        summary.totalDays
+      );
     } catch {
       // ignore bridge errors on non-native environments
     }
   }, [store.state.articleship]);
+
+  const handleOpenPapersLevel = (level: PaperLevel) => {
+    setPapersLevel(level);
+    setActiveTab('papers');
+  };
+
+  const handleOpenPaperChecklist = (paperId: string) => {
+    const p = PAPER_BY_ID[paperId];
+    if (p) setPapersLevel(p.level);
+    setOpenPaperId(paperId);
+    setActiveTab('papers');
+  };
 
   const screenContent = needsOnboarding ? (
     <FirstRunSetup
@@ -88,6 +115,8 @@ export default function App() {
         store.completeFirstTimeSetup(payload);
         setActiveTab('journey');
       }}
+      onImportBackup={store.importJson}
+      onRestoredFromBackup={() => setActiveTab('journey')}
     />
   ) : (
     <>
@@ -95,6 +124,8 @@ export default function App() {
         <JourneyScreen
           state={store.state}
           onNavigate={setActiveTab}
+          onOpenPapersLevel={handleOpenPapersLevel}
+          onOpenPaperChecklist={handleOpenPaperChecklist}
           onUpdateArticleship={store.updateArticleshipDates}
           onToggleArticleshipConfirm={store.toggleArticleshipConfirm}
           onUpdateSessionDate={store.updateUpcomingSessionDate}
@@ -110,14 +141,22 @@ export default function App() {
       {activeTab === 'papers' && (
         <PapersScreen
           state={store.state}
+          activeLevel={papersLevel}
+          onChangeLevel={setPapersLevel}
           onToggleChapterPart={store.toggleChapterPart}
           onTogglePastPaper={store.togglePastPaper}
           onSetPastPaperTarget={store.setPastPaperTarget}
           onSetTargetHours={store.setPaperTargetHours}
           onSetActiveRound={store.setActiveRoundView}
           onStartRevisionRound={(paperId) => store.startRevisionRound(paperId)}
+          onDeleteRevisionRound={store.deleteRevisionRound}
           onAddPastPaperSession={store.addPastPaperSession}
           onRemovePastPaperSession={store.removePastPaperSession}
+          onAddAdditionalMaterial={store.addAdditionalMaterial}
+          onToggleAdditionalMaterial={store.toggleAdditionalMaterial}
+          onDeleteAdditionalMaterial={store.deleteAdditionalMaterial}
+          initialOpenPaperId={openPaperId}
+          onClearInitialOpenPaper={() => setOpenPaperId(null)}
         />
       )}
 
@@ -125,13 +164,17 @@ export default function App() {
         <SessionsScreen
           state={store.state}
           onUpdateSessionDate={store.updateUpcomingSessionDate}
+          onUpdateSession={store.updateExamSession}
           onUpsertEntry={store.upsertSessionEntry}
           onRemoveEntry={store.removeSessionEntry}
-          onAddSession={(name, startDate) => store.addExamSession(name, startDate, false)}
-          onAdvanceToNov2027={store.advanceToNovember2027}
+          onAddSession={(name, startDate, isUpcoming) =>
+            store.addExamSession(name, startDate, Boolean(isUpcoming))
+          }
+          onSetActiveUpcoming={store.setActiveUpcomingSession}
           onAddImprovement={store.addImprovementPoint}
           onToggleImprovement={store.toggleImprovementPoint}
           onDeleteImprovement={store.deleteImprovementPoint}
+          onOpenPaperChecklist={handleOpenPaperChecklist}
         />
       )}
 
@@ -141,10 +184,16 @@ export default function App() {
           onSetFocusConfig={store.setFocusConfig}
           onStartPause={store.startPauseFocusTimer}
           onReset={store.resetFocusTimer}
-          onSaveFocus={store.saveAndResetFocusTimer}
+          onCompleteFocusWithObjectives={store.completeFocusSessionWithObjectives}
+          onSetStudyNotificationsEnabled={store.setStudyNotificationsEnabled}
           onAddLog={store.addStudyLog}
           onUpdateLog={store.updateStudyLog}
           onDeleteLog={store.deleteStudyLog}
+          onAddAdditionalMaterial={store.addAdditionalMaterial}
+          onToggleAdditionalMaterial={store.toggleAdditionalMaterial}
+          onDeleteAdditionalMaterial={store.deleteAdditionalMaterial}
+          onAddPastPaperSession={store.addPastPaperSession}
+          onSetTargetHours={store.setPaperTargetHours}
         />
       )}
 
@@ -154,9 +203,7 @@ export default function App() {
           onUpdatePersonalInfo={store.updatePersonalInfo}
           onSetTheme={store.setThemeMode}
           onSetColorPalette={store.setColorPalette}
-          onSetHaptics={store.setHapticsEnabled}
           onUpdateReleaseConfig={store.updateReleaseConfig}
-          onToggleVerificationStep={store.toggleVerificationStep}
           onExport={store.exportJson}
           onImport={store.importJson}
           onReopenSetup={store.reopenFirstTimeSetup}
@@ -173,7 +220,7 @@ export default function App() {
         className="relative min-h-screen w-full flex flex-col"
         style={{backgroundColor: 'var(--m3-surface)', color: 'var(--m3-on-surface)'}}
       >
-        <div className="flex-1 overflow-y-auto px-4 pt-3 pb-4">{screenContent}</div>
+        <div className="flex-1 overflow-y-auto px-4 pt-2 pb-24">{screenContent}</div>
 
         {!needsOnboarding && (
           <div className="pointer-events-none fixed bottom-4 left-3 right-3 z-40 flex justify-center">
@@ -181,7 +228,8 @@ export default function App() {
               aria-label="Primary navigation"
               className="pointer-events-auto flex items-center justify-between w-full max-w-md px-1.5 py-1.5 rounded-full shadow-[0_12px_28px_-8px_rgba(0,0,0,0.28)] border backdrop-blur-xl"
               style={{
-                backgroundColor: 'color-mix(in srgb, var(--m3-surface-container-highest) 92%, transparent)',
+                backgroundColor:
+                  'color-mix(in srgb, var(--m3-surface-container-highest) 94%, transparent)',
                 borderColor: 'var(--m3-outline-variant)',
               }}
             >
@@ -201,7 +249,9 @@ export default function App() {
                       color: active ? 'var(--m3-on-primary-container)' : 'var(--m3-on-surface)',
                     }}
                   >
-                    <Icon className={`w-[18px] h-[18px] ${active ? 'stroke-[2.3]' : 'stroke-[1.9]'}`} />
+                    <Icon
+                      className={`w-[18px] h-[18px] ${active ? 'stroke-[2.3]' : 'stroke-[1.9]'}`}
+                    />
                     <span className="text-[9.5px] leading-none whitespace-nowrap">
                       {item.label}
                     </span>
@@ -232,7 +282,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveTab('journey')}
-            className="text-[19px] font-bold tracking-tight whitespace-nowrap shrink-0"
+            className="text-[19px] font-extrabold font-display tracking-tight whitespace-nowrap shrink-0"
           >
             CA Tracker
           </button>

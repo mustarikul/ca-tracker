@@ -1,8 +1,5 @@
 import {ICABGrade, PaperDef} from '../types/icab';
 
-export const ICAB_NOTICE_URL =
-  'https://www.icab.org.bd/icabadmin/uploads/ckeditor/1388Students%20Enrolment%20Notice%20%28%20pl%20&%20al%20flexible%20menditory%20classes%20Session.pdf';
-
 export const ANDROID_VERIFICATION_ARTICLE_URL =
   'https://www.heise.de/en/news/Starting-January-2027-Google-expands-Android-developer-verification-worldwide-11534186.html';
 
@@ -103,6 +100,12 @@ export const GRADE_DEFS: Record<ICABGrade, GradeMeta> = {
 };
 
 export const GRADE_ORDER: ICABGrade[] = ['A', 'B', 'C', 'D', 'E', 'F', 'ex', 'ep', 'cn'];
+
+/** Formats an ICAB result as "Full meaning (code)", e.g. "Passed with distinction (A)" */
+export function formatGradeFull(code: ICABGrade): string {
+  const meta = GRADE_DEFS[code];
+  return `${meta.meaning} (${meta.code})`;
+}
 
 export const INITIAL_PAST_PAPER_SESSIONS: string[] = [
   'November 2026',

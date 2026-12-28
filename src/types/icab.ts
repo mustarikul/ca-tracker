@@ -99,7 +99,31 @@ export interface ExamSessionRecord {
   entries: SessionPaperEntry[];
 }
 
-export type StudyEntryKind = 'chapter' | 'pastPaper' | 'caseStudy' | 'general';
+export type StudyEntryKind = 'chapter' | 'pastPaper' | 'caseStudy' | 'additional' | 'general';
+
+export interface AdditionalMaterial {
+  id: string;
+  title: string;
+  /** Optional linked ICAB paper; never counted inside base preparation % */
+  paperId?: string;
+  note?: string;
+  completed: boolean;
+  totalMinutes: number;
+  createdAt: string;
+}
+
+export interface StudyObjectiveItem {
+  id: string;
+  kind: 'chapterPart' | 'pastPaper' | 'caseStudy' | 'additional';
+  paperId?: string;
+  chapterNo?: number;
+  chapterPart?: ChapterPart;
+  pastPaperSession?: string;
+  additionalMaterialId?: string;
+  label: string;
+  /** Populated once session ends and user checks what they actually completed */
+  completed?: boolean;
+}
 
 export interface StudyLogEntry {
   id: string;
@@ -111,6 +135,8 @@ export interface StudyLogEntry {
   chapterNo?: number;
   chapterPart?: ChapterPart;
   pastPaperSession?: string;
+  objectives?: StudyObjectiveItem[];
+  sourceRoundNo?: number;
   note?: string;
   source: 'focus' | 'manual';
   createdAt: string;
@@ -131,6 +157,8 @@ export interface FocusTimerState {
   chapterNo?: number;
   chapterPart?: ChapterPart;
   pastPaperSession?: string;
+  /** Objective checklist items selected for this focus session */
+  objectives: StudyObjectiveItem[];
   note: string;
   isBreak: boolean;
 }
@@ -167,12 +195,16 @@ export interface TrackerState {
   pastPaperSessions: string[];
   /** Per-paper preparation checklists and targets */
   paperPrep: Record<string, PaperPrepState>;
-  /** Logged exam sessions (past + upcoming May 2027) */
+  /** Logged exam sessions */
   sessions: ExamSessionRecord[];
   /** Study session entries */
   studyLogs: StudyLogEntry[];
+  /** User-added study materials tracked outside base syllabus preparation */
+  additionalMaterials: AdditionalMaterial[];
   /** Running wall-clock focus timer */
   focusTimer: FocusTimerState;
+  /** Live study timer lock-screen notifications preference */
+  studyNotificationsEnabled: boolean;
   /** Theme & interaction preferences (motion is always Expressive) */
   themeMode: ThemeMode;
   colorPalette: ColorPalette;

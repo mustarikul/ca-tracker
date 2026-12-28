@@ -1,5 +1,6 @@
-import React, {useId, useMemo} from 'react';
+import React, {useEffect, useMemo, useRef} from 'react';
 import {X} from 'lucide-react';
+import {useBackHandler} from '../../utils/backStack';
 
 /**
  * Material 3 Expressive Contained Loading Indicator for short waits.
@@ -31,7 +32,7 @@ export function ContainedLoader({label = 'Updating...', size = 'md'}: {label?: s
 }
 
 /**
- * Material 3 Expressive linear progress bar with chunky track and end stop indicator.
+ * Material 3 Expressive linear progress bar with fully rounded track & active segment.
  */
 export function ExpressiveProgress({
   value,
@@ -74,21 +75,20 @@ export function ExpressiveProgress({
       aria-valuemax={100}
     >
       <div
-        className="h-full rounded-full motion-spring transition-transform origin-left"
+        className="h-full rounded-full transition-[width] duration-500 ease-out"
         style={{
           backgroundColor: fg,
-          width: '100%',
-          transform: `scaleX(${pct / 100})`,
+          width: pct > 0 ? `${Math.max(4, pct)}%` : '0%',
         }}
       />
-      {pct < 98 && (
+      {pct < 96 && (
         <span
           className="absolute right-1 top-1/2 -translate-y-1/2 rounded-full"
           style={{
-            width: Math.max(3, height * 0.36),
-            height: Math.max(3, height * 0.36),
+            width: Math.max(3, height * 0.4),
+            height: Math.max(3, height * 0.4),
             backgroundColor: fg,
-            opacity: 0.7,
+            opacity: 0.72,
           }}
         />
       )}
@@ -98,89 +98,169 @@ export function ExpressiveProgress({
 
 /**
  * Material 3 Expressive animated wavy progress indicator.
- * Features a smoothly flowing continuous sine wave clipped to exact progress percentage
- * with rounded track caps and an end stop indicator.
+ * Renders the sine wave directly between leftPad and activeEnd with strokeLinecap="round"
+ * so BOTH left and right edges are perfectly rounded at every percentage and animation frame.
  */
 export function WavyProgress({
   value,
   color = 'var(--m3-primary)',
   trackColor = 'var(--m3-primary-container)',
-  height = 18,
+  height = 20,
 }: {
   value: number;
   color?: string;
   trackColor?: string;
   height?: number;
 }) {
-  const uid = useId().replace(/:/g, '');
+  const pathRef = useRef<SVGPathElement | null>(null);
   const pct = Math.min(100, Math.max(0, value));
   const totalWidth = 300;
-  const activeEnd = Math.max(0, (pct / 100) * totalWidth);
+  const padX = 5;
+  const midY = 10;
+  const usableW = totalWidth - padX * 2;
+  const activeEnd = padX + (pct / 100) * usableW;
+  const strokeW = 4.6;
+  const amp = pct > 1 && pct < 100 ? 4.4 : 0;
 
-  // Build seamless periodic sine wave (period = 32px, repeating well past width for smooth loop)
-  const wavePath = useMemo(() => {
-    const period = 32;
-    const amp = 4.6;
-    const midY = 9;
-    let d = `M 0 ${midY}`;
-    for (let x = 0; x < 384; x += period) {
-      d += ` Q ${x + period * 0.25} ${midY - amp}, ${x + period * 0.5} ${midY}`;
-      d += ` Q ${x + period * 0.75} ${midY + amp}, ${x + period} ${midY}`;
+  useEffect(() => {
+    const el = pathRef.current;
+    if (!el || pct <= 0) return;
+
+    const buildPath = (phase: number) => {
+      const startX = padX;
+      const endX = Math.max(startX + 0.5, activeEnd);
+      const step = 3;
+      const freq = (Math.PI * 2) / 34;
+      let d = '';
+      for (let x = startX; x < endX; x += step) {
+        const y = midY + Math.sin(x * freq + phase) * amp;
+        d += d === '' ? `M ${x.toFixed(1)} ${y.toFixed(2)}` : ` L ${x.toFixed(1)} ${y.toFixed(2)}`;
+      }
+      const endY = midY + Math.sin(endX * freq + phase) * amp;
+      d += ` L ${endX.toFixed(1)} ${endY.toFixed(2)}`;
+      return d;
+    };
+
+    const reduceMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    if (reduceMotion || amp === 0) {
+      el.setAttribute('d', buildPath(0));
+      return;
     }
-    return d;
-  }, []);
+
+    let rafId = 0;
+    const startTs = performance.now();
+    const tick = (now: number) => {
+      const phase = ((now - startTs) / 1000) * -4.2;
+      el.setAttribute('d', buildPath(phase));
+      rafId = requestAnimationFrame(tick);
+    };
+    el.setAttribute('d', buildPath(0));
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [pct, activeEnd, amp]);
+
+  const gapStart = pct > 0 ? Math.min(totalWidth - padX, activeEnd + 9) : padX;
 
   return (
     <div
-      className="relative w-full overflow-hidden"
+      className="relative w-full"
       style={{height}}
       role="progressbar"
       aria-valuenow={Math.round(pct)}
       aria-valuemin={0}
       aria-valuemax={100}
     >
-      <svg
-        viewBox={`0 0 ${totalWidth} 18`}
-        preserveAspectRatio="none"
-        className="w-full h-full block"
-      >
-        <defs>
-          <clipPath id={`m3-wave-clip-${uid}`}>
-            <rect x="0" y="0" width={activeEnd} height="18" rx="4" />
-          </clipPath>
-        </defs>
-
-        {/* Inactive flat track segment after active wave */}
-        <line
-          x1={Math.min(totalWidth - 4, activeEnd + (pct > 2 && pct < 98 ? 7 : 0))}
-          y1="9"
-          x2={totalWidth - 3}
-          y2="9"
-          stroke={trackColor}
-          strokeWidth="4.5"
-          strokeLinecap="round"
-        />
-
-        {/* Animated flowing wave clipped cleanly to progress percentage */}
-        {pct > 0 && (
-          <g clipPath={`url(#m3-wave-clip-${uid})`}>
-            <g className="animate-m3-wave">
-              <path
-                d={wavePath}
-                fill="none"
-                stroke={color}
-                strokeWidth="4.2"
-                strokeLinecap="round"
-              />
-            </g>
-          </g>
+      <svg viewBox={`0 0 ${totalWidth} 20`} className="w-full h-full block overflow-visible">
+        {/* Inactive rounded track */}
+        {gapStart < totalWidth - padX && (
+          <line
+            x1={gapStart}
+            y1={midY}
+            x2={totalWidth - padX}
+            y2={midY}
+            stroke={trackColor}
+            strokeWidth={strokeW}
+            strokeLinecap="round"
+          />
         )}
 
-        {/* Stop indicator dot */}
+        {/* Active animated wave with naturally rounded left & right stroke caps */}
+        {pct > 0 && (
+          <path
+            ref={pathRef}
+            fill="none"
+            stroke={color}
+            strokeWidth={strokeW}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+
+        {/* Rounded stop indicator dot */}
         {pct < 98 && (
-          <circle cx={totalWidth - 3} cy="9" r="2.2" fill={color} opacity="0.72" />
+          <circle cx={totalWidth - padX} cy={midY} r={2.3} fill={color} opacity="0.72" />
         )}
       </svg>
+    </div>
+  );
+}
+
+/**
+ * Compact circular Material 3 Expressive radial progress indicator for paper cards & stats.
+ */
+export function M3RadialProgress({
+  value,
+  size = 48,
+  strokeWidth = 5,
+  color = 'var(--m3-primary)',
+  trackColor = 'var(--m3-secondary-container)',
+  children,
+}: {
+  value: number;
+  size?: number;
+  strokeWidth?: number;
+  color?: string;
+  trackColor?: string;
+  children?: React.ReactNode;
+}) {
+  const pct = Math.min(100, Math.max(0, value));
+  const r = (size - strokeWidth) / 2;
+  const circ = 2 * Math.PI * r;
+  const offset = circ * (1 - pct / 100);
+
+  return (
+    <div
+      className="relative flex items-center justify-center shrink-0"
+      style={{width: size, height: size}}
+    >
+      <svg width={size} height={size} className="-rotate-90 block">
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke={trackColor}
+          strokeWidth={strokeWidth}
+        />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke={color}
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={circ}
+          strokeDashoffset={offset}
+          className="transition-[stroke-dashoffset] duration-500 ease-out"
+        />
+      </svg>
+      {children && (
+        <div className="absolute inset-0 flex items-center justify-center">{children}</div>
+      )}
     </div>
   );
 }
@@ -203,8 +283,7 @@ function buildSymmetricScallopPath(lobes: number, baseR: number, amp: number, st
 }
 
 /**
- * Crisp symmetric Material 3 Expressive 12-lobe Sundial / Medallion used in the
- * Articleship Days Left hero card and Remote Compose home screen widget.
+ * Symmetric 12-lobe medallion retained for home screen widget preview.
  */
 export function AnimatedScallopShape({
   progressPct,
@@ -222,8 +301,6 @@ export function AnimatedScallopShape({
   children: React.ReactNode;
 }) {
   const medallionPath = useMemo(() => buildSymmetricScallopPath(12, 43.5, 3.2, 180), []);
-
-  // Crisp precision sundial progress ring inside the medallion
   const ringR = 36.5;
   const circ = 2 * Math.PI * ringR;
   const clamped = Math.min(100, Math.max(0, progressPct));
@@ -234,7 +311,6 @@ export function AnimatedScallopShape({
       className="relative flex items-center justify-center shrink-0 select-none"
       style={{width: size, height: size}}
     >
-      {/* Slowly rotating symmetric 12-lobe M3 Expressive medallion */}
       <svg
         viewBox="0 0 100 100"
         className={`absolute inset-0 w-full h-full ${active ? 'animate-m3-spin' : ''}`}
@@ -242,8 +318,6 @@ export function AnimatedScallopShape({
       >
         <path d={medallionPath} fill={fill} />
       </svg>
-
-      {/* Precision radial progress track + arc */}
       <svg
         viewBox="0 0 100 100"
         className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none"
@@ -270,8 +344,6 @@ export function AnimatedScallopShape({
           className="transition-[stroke-dashoffset] duration-700"
         />
       </svg>
-
-      {/* Centered optical content */}
       <div className="relative z-10 flex flex-col items-center justify-center text-center px-3">
         {children}
       </div>
@@ -280,7 +352,8 @@ export function AnimatedScallopShape({
 }
 
 /**
- * In-phone Material 3 Expressive modal bottom sheet.
+ * In-app Material 3 Expressive modal bottom sheet (works in both fixed full-screen APK
+ * and desktop Pixel 8a frame preview) with automatic Android Back-button handling.
  */
 export function PhoneBottomSheet({
   open,
@@ -297,10 +370,18 @@ export function PhoneBottomSheet({
   children: React.ReactNode;
   footer?: React.ReactNode;
 }) {
+  useBackHandler(open, onClose);
+  const isNative =
+    typeof window !== 'undefined' && Boolean(window.CATrackerBridge?.isAndroidApp?.());
+
   if (!open) return null;
 
   return (
-    <div className="absolute inset-0 z-50 flex flex-col justify-end" role="dialog" aria-modal="true">
+    <div
+      className={`${isNative ? 'fixed' : 'absolute'} inset-0 z-50 flex flex-col justify-end`}
+      role="dialog"
+      aria-modal="true"
+    >
       <div
         className="absolute inset-0 bg-black/45 backdrop-blur-[2px] transition-opacity"
         onClick={onClose}
@@ -317,9 +398,11 @@ export function PhoneBottomSheet({
         </div>
         <div className="flex items-start justify-between gap-3 px-5 pb-3 pt-1">
           <div className="min-w-0">
-            <h3 className="text-[18px] font-semibold tracking-tight leading-snug truncate">{title}</h3>
+            <h3 className="text-[19px] font-bold tracking-tight leading-snug font-display">
+              {title}
+            </h3>
             {subtitle && (
-              <p className="text-[12px] mt-0.5 truncate" style={{color: 'var(--m3-on-surface-variant)'}}>
+              <p className="text-[12px] mt-0.5 leading-snug" style={{color: 'var(--m3-on-surface-variant)'}}>
                 {subtitle}
               </p>
             )}

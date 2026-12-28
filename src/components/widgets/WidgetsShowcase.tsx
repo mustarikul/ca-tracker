@@ -17,7 +17,7 @@ import {
   formatShortDate,
   getUpcomingSessionCountdown,
 } from '../../utils/calculations';
-import {AnimatedScallopShape, ExpressiveProgress} from '../m3/M3Controls';
+import {ExpressiveProgress} from '../m3/M3Controls';
 import {M3AppIcon} from '../m3/M3Icon';
 
 interface WidgetsShowcaseProps {
@@ -67,13 +67,20 @@ export function WidgetsShowcase({
     return {level: lvl, done, total: list.length};
   });
 
+  const milestones = [
+    {label: 'Start', pct: 0},
+    {label: 'Year 1', pct: 33.3},
+    {label: 'Year 2', pct: 66.6},
+    {label: 'Finish', pct: 100},
+  ];
+
   return (
     <div className="space-y-4">
       <div className="flex items-end justify-between gap-2 px-1">
         <div>
-          <h2 className="text-[19px] font-bold tracking-tight">Home screen widgets</h2>
+          <h2 className="text-[19px] font-bold font-display tracking-tight">Home screen widgets</h2>
           <p className="text-[12px]" style={{color: 'var(--m3-on-surface-variant)'}}>
-            Synced live with CA Tracker · Android 17 Remote Compose
+            Synced live with CA Tracker · Android 17
           </p>
         </div>
         <span
@@ -86,11 +93,11 @@ export function WidgetsShowcase({
 
       {/* Primary Hero Widget Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-stretch">
-        {/* Widget 1: Redesigned Remote Compose Sundial Articleship Days Left */}
+        {/* Widget 1: Architectural Articleship Milestone Card (matches JourneyScreen hero) */}
         <button
           type="button"
           onClick={() => onNavigatePhone('journey')}
-          className="sm:col-span-2 text-left rounded-[32px] p-6 flex flex-col sm:flex-row items-center gap-6 transition-all hover:scale-[1.008] press-scale shadow-sm"
+          className="sm:col-span-2 text-left rounded-[32px] p-6 space-y-5 transition-all hover:scale-[1.008] press-scale shadow-sm"
           style={{
             backgroundColor:
               artSummary.status === 'completed'
@@ -102,57 +109,70 @@ export function WidgetsShowcase({
                 : 'var(--m3-on-primary-container)',
           }}
         >
-          <AnimatedScallopShape
-            size={156}
-            progressPct={artSummary.progressPct}
-            fill="rgba(255,255,255,0.42)"
-            accent={artSummary.status === 'completed' ? 'var(--m3-success)' : 'var(--m3-primary)'}
-            active={artSummary.status === 'active'}
-          >
-            <span className="text-[42px] font-bold leading-none tracking-tight tabular-nums-expressive">
-              {artSummary.status === 'upcoming'
-                ? artSummary.daysUntilStart
-                : artSummary.daysLeft}
-            </span>
-            <span className="text-[11px] font-semibold mt-1.5 opacity-80">
-              {artSummary.status === 'completed'
-                ? 'Complete'
-                : artSummary.status === 'upcoming'
-                ? 'days to start'
-                : artSummary.status === 'endedPending'
-                ? 'end reached'
-                : 'days left'}
-            </span>
-          </AnimatedScallopShape>
-
-          <div className="flex-1 min-w-0 space-y-3 text-center sm:text-left">
-            <div>
-              <p className="text-[11px] font-semibold opacity-70">Articleship period</p>
-              <h3 className="text-[22px] font-bold tracking-tight leading-snug mt-0.5 truncate">
-                {state.articleship.firmName || 'ICAB Articleship'}
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold opacity-75">Articleship</p>
+              <h3 className="text-[22px] font-extrabold font-display tracking-tight leading-snug mt-0.5 truncate">
+                {state.articleship.firmName || 'ICAB Training Period'}
               </h3>
-              <p className="text-[13px] opacity-80 mt-0.5 tabular-nums-expressive">
+              <p className="text-[12.5px] opacity-80 mt-0.5 tabular-nums-expressive">
                 {formatShortDate(state.articleship.startDate)} – {formatDisplayDate(state.articleship.endDate)}
               </p>
             </div>
-
-            <div className="max-w-xs mx-auto sm:mx-0 space-y-1.5">
-              <ExpressiveProgress
-                value={artSummary.progressPct}
-                height={8}
-                tone={artSummary.status === 'completed' ? 'success' : 'primary'}
-              />
-              <div className="flex justify-between text-[12px] font-semibold opacity-80 tabular-nums-expressive">
-                <span>{Math.round(artSummary.progressPct)}% elapsed</span>
-                <span>
-                  {artSummary.elapsedDays} / {artSummary.totalDays} days
-                </span>
+            <div className="text-right shrink-0">
+              <div className="text-[48px] font-extrabold font-display leading-none tracking-tight tabular-nums-expressive">
+                {artSummary.status === 'upcoming'
+                  ? artSummary.daysUntilStart
+                  : artSummary.daysLeft}
               </div>
+              <div className="text-[11.5px] font-semibold mt-1 opacity-80">
+                {artSummary.status === 'completed'
+                  ? 'Completed'
+                  : artSummary.status === 'upcoming'
+                  ? 'days to start'
+                  : artSummary.status === 'endedPending'
+                  ? 'end reached'
+                  : 'days left'}
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-2.5">
+            <div
+              className="relative h-3.5 rounded-full overflow-hidden"
+              style={{backgroundColor: 'rgba(255,255,255,0.42)'}}
+            >
+              <div
+                className="h-full rounded-full transition-all duration-700"
+                style={{
+                  width: `${Math.max(4, Math.min(100, artSummary.progressPct))}%`,
+                  backgroundColor:
+                    artSummary.status === 'completed' ? 'var(--m3-success)' : 'var(--m3-primary)',
+                }}
+              />
+            </div>
+
+            <div className="flex items-center justify-between text-[11px] font-bold opacity-80">
+              {milestones.map((m) => {
+                const reached = artSummary.progressPct >= m.pct;
+                return (
+                  <span key={m.label} className={reached ? 'opacity-100' : 'opacity-50'}>
+                    {m.label}
+                  </span>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between text-[12px] font-semibold pt-1 border-t border-current/15 tabular-nums-expressive">
+              <span>{Math.round(artSummary.progressPct)}% elapsed</span>
+              <span>
+                {artSummary.elapsedDays} / {artSummary.totalDays} days
+              </span>
             </div>
           </div>
         </button>
 
-        {/* Widget 2: May 2027 Session Countdown */}
+        {/* Widget 2: Next Session Countdown */}
         <button
           type="button"
           onClick={() => onNavigatePhone('sessions')}
@@ -167,13 +187,16 @@ export function WidgetsShowcase({
               <div className="text-[11px] font-medium" style={{color: 'var(--m3-on-surface-variant)'}}>
                 Next ICAB session
               </div>
-              <div className="text-[18px] font-bold tracking-tight mt-0.5">
-                {upcoming?.name || 'May 2027'}
+              <div className="text-[18px] font-bold font-display tracking-tight mt-0.5">
+                {upcoming?.name || 'No session set'}
               </div>
             </div>
             <div
               className="w-9 h-9 rounded-2xl flex items-center justify-center shrink-0"
-              style={{backgroundColor: 'var(--m3-tertiary-container)', color: 'var(--m3-on-tertiary-container)'}}
+              style={{
+                backgroundColor: 'var(--m3-tertiary-container)',
+                color: 'var(--m3-on-tertiary-container)',
+              }}
             >
               <Calendar className="w-4 h-4" />
             </div>
@@ -182,15 +205,17 @@ export function WidgetsShowcase({
           {countdown && (
             <div className="flex items-baseline gap-2.5 tabular-nums-expressive">
               <div>
-                <span className="text-[36px] font-bold leading-none">{countdown.days}</span>
+                <span className="text-[36px] font-extrabold font-display leading-none">
+                  {countdown.days}
+                </span>
                 <span className="text-[12px] font-semibold ml-1 opacity-70">d</span>
               </div>
               <div>
-                <span className="text-[22px] font-semibold leading-none">{countdown.hours}</span>
+                <span className="text-[22px] font-bold leading-none">{countdown.hours}</span>
                 <span className="text-[11px] font-semibold ml-0.5 opacity-70">h</span>
               </div>
               <div>
-                <span className="text-[22px] font-semibold leading-none">{countdown.minutes}</span>
+                <span className="text-[22px] font-bold leading-none">{countdown.minutes}</span>
                 <span className="text-[11px] font-semibold ml-0.5 opacity-70">m</span>
               </div>
             </div>
@@ -198,10 +223,13 @@ export function WidgetsShowcase({
 
           <div
             className="text-[11px] flex items-center justify-between pt-2 border-t"
-            style={{color: 'var(--m3-on-surface-variant)', borderColor: 'var(--m3-outline-variant)'}}
+            style={{
+              color: 'var(--m3-on-surface-variant)',
+              borderColor: 'var(--m3-outline-variant)',
+            }}
           >
             <span>{upcoming?.entries.length || 0} target papers</span>
-            <span>Starts {upcoming ? formatShortDate(upcoming.startDate) : '1 May'}</span>
+            <span>Starts {upcoming ? formatShortDate(upcoming.startDate) : 'Not set'}</span>
           </div>
         </button>
 
@@ -218,10 +246,12 @@ export function WidgetsShowcase({
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="text-[11px] font-medium" style={{color: 'var(--m3-on-surface-variant)'}}>
-                Overall papers
+                Papers passed
               </div>
               <div className="flex items-baseline gap-1 mt-0.5 tabular-nums-expressive">
-                <span className="text-[32px] font-bold leading-none">{passedCount}</span>
+                <span className="text-[32px] font-extrabold font-display leading-none">
+                  {passedCount}
+                </span>
                 <span className="text-[16px] font-semibold opacity-60">/ 17</span>
               </div>
             </div>
@@ -253,7 +283,9 @@ export function WidgetsShowcase({
           >
             <Flame className="w-3.5 h-3.5" />
             <span className="font-semibold">
-              {shameCount > 0 ? `${shameCount} Hall of Shame item${shameCount > 1 ? 's' : ''}` : 'No failed attempts'}
+              {shameCount > 0
+                ? `${shameCount} Hall of Shame item${shameCount > 1 ? 's' : ''}`
+                : 'No failed attempts'}
             </span>
           </div>
         </button>
@@ -272,7 +304,9 @@ export function WidgetsShowcase({
                 ft.running ? 'animate-m3-breathe' : ''
               }`}
               style={{
-                backgroundColor: ft.running ? 'var(--m3-primary)' : 'var(--m3-surface-container-lowest)',
+                backgroundColor: ft.running
+                  ? 'var(--m3-primary)'
+                  : 'var(--m3-surface-container-lowest)',
                 color: ft.running ? 'var(--m3-on-primary)' : 'var(--m3-primary)',
               }}
             >
@@ -289,10 +323,15 @@ export function WidgetsShowcase({
                 onClick={() => onNavigatePhone('study')}
                 className="text-[15px] font-bold truncate block hover:underline text-left"
               >
-                {activePaper?.name || 'Audit and Assurance'}
+                {activePaper?.name || 'Pick a paper to focus'}
               </button>
               <div className="text-[11px] opacity-80">
-                {ft.mode === 'pomodoro' ? 'Pomodoro' : ft.mode === 'deepWork' ? 'Deep Flow' : 'Stopwatch'} · keeps running when locked
+                {ft.mode === 'pomodoro'
+                  ? 'Pomodoro'
+                  : ft.mode === 'deepWork'
+                  ? 'Deep Flow'
+                  : 'Stopwatch'}{' '}
+                · keeps running when locked
               </div>
             </div>
           </div>
