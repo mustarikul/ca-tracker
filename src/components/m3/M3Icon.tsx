@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useId, useState} from 'react';
 import {APP_ICON_ASSET} from '../../data/icabCurriculum';
 import {WidgetIconShape} from '../../types/icab';
 
@@ -21,27 +21,28 @@ const CLIP_PATHS: Record<WidgetIconShape, string> = {
 };
 
 /**
- * Material 3 Expressive adaptive app icon using the attached CA crimson emblem.
- * Uses preserveAspectRatio="xMidYMid meet" inside a generous safe zone so the
- * full CA monogram is never cropped inside any launcher mask.
+ * Material 3 Expressive adaptive app icon using the background-removed
+ * transparent CA monogram PNG. Zero box seam in Default, Tonal, or Monochrome.
  */
 export function M3AppIcon({size = 48, shape = 'squircle', variant = 'default', className = ''}: M3AppIconProps) {
   const [imgError, setImgError] = useState(false);
-  const clipId = `ca-icon-clip-${shape}-${size}-${variant}`;
+  const uid = useId().replace(/:/g, '');
+  const clipId = `ca-icon-clip-${uid}`;
+  const maskId = `ca-icon-mask-${uid}`;
 
   const bgColor =
     variant === 'monochrome'
-      ? 'var(--m3-primary-container)'
+      ? 'var(--m3-surface-container-highest)'
       : variant === 'tonal'
-      ? '#7B0C11'
+      ? 'var(--m3-primary)'
       : '#960E14';
 
-  const imgFilter =
+  const fgColor =
     variant === 'monochrome'
-      ? 'grayscale(1) contrast(1.2) brightness(0.95)'
+      ? 'var(--m3-on-surface)'
       : variant === 'tonal'
-      ? 'saturate(0.9) brightness(1.04)'
-      : 'none';
+      ? 'var(--m3-on-primary)'
+      : '#FFFFFF';
 
   return (
     <div
@@ -54,36 +55,66 @@ export function M3AppIcon({size = 48, shape = 'squircle', variant = 'default', c
           <clipPath id={clipId}>
             <path d={CLIP_PATHS[shape]} />
           </clipPath>
+          <mask id={maskId}>
+            <image
+              href={APP_ICON_ASSET}
+              x="16"
+              y="22"
+              width="68"
+              height="56"
+              preserveAspectRatio="xMidYMid meet"
+              onError={() => setImgError(true)}
+            />
+          </mask>
           <linearGradient id={`${clipId}-grad`} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="rgba(255,255,255,0.16)" />
+            <stop offset="0%" stopColor="rgba(255,255,255,0.14)" />
             <stop offset="50%" stopColor="rgba(255,255,255,0)" />
-            <stop offset="100%" stopColor="rgba(0,0,0,0.2)" />
+            <stop offset="100%" stopColor="rgba(0,0,0,0.18)" />
           </linearGradient>
         </defs>
 
         <path d={CLIP_PATHS[shape]} fill={bgColor} />
 
-        {!imgError && (
-          <g clipPath={`url(#${clipId})`}>
-            <image
-              href={APP_ICON_ASSET}
-              x="12"
-              y="18"
-              width="76"
-              height="64"
-              preserveAspectRatio="xMidYMid meet"
-              style={{filter: imgFilter}}
-              onError={() => setImgError(true)}
-            />
-          </g>
-        )}
+        {/* Subtle glossy tonal sheen */}
+        <path
+          d={CLIP_PATHS[shape]}
+          fill={`url(#${clipId}-grad)`}
+          stroke={variant === 'monochrome' ? 'var(--m3-outline-variant)' : 'rgba(255,255,255,0.14)'}
+          strokeWidth="1"
+        />
 
-        {imgError && (
+        {/* Crisp transparent-background CA monogram tinted cleanly to exact fgColor */}
+        {!imgError ? (
+          variant === 'default' ? (
+            <g clipPath={`url(#${clipId})`}>
+              <image
+                href={APP_ICON_ASSET}
+                x="16"
+                y="22"
+                width="68"
+                height="56"
+                preserveAspectRatio="xMidYMid meet"
+                onError={() => setImgError(true)}
+              />
+            </g>
+          ) : (
+            <g clipPath={`url(#${clipId})`}>
+              <rect
+                x="12"
+                y="18"
+                width="76"
+                height="64"
+                fill={fgColor}
+                mask={`url(#${maskId})`}
+              />
+            </g>
+          )
+        ) : (
           <text
             x="50"
             y="61"
             textAnchor="middle"
-            fill={variant === 'monochrome' ? 'var(--m3-on-primary-container)' : '#FFFFFF'}
+            fill={fgColor}
             fontSize="36"
             fontWeight="700"
             style={{letterSpacing: '-0.04em'}}
@@ -91,13 +122,6 @@ export function M3AppIcon({size = 48, shape = 'squircle', variant = 'default', c
             CA
           </text>
         )}
-
-        <path
-          d={CLIP_PATHS[shape]}
-          fill={`url(#${clipId}-grad)`}
-          stroke="rgba(255,255,255,0.14)"
-          strokeWidth="1"
-        />
       </svg>
     </div>
   );

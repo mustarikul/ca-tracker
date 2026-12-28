@@ -45,7 +45,7 @@ Use this checklist to guarantee 1-to-1 parity between the approved Pixel 8a prev
 
 ## 6. Design, Icon, Color & Motion
 - **Typography:** Google Sans Flex everywhere (tabular lining figures on numbers/timers/countdowns; zero monospace fonts anywhere).
-- **App Icon:** Crimson `#960E14` background with full uncropped `CA` monogram inside safe zone (`xMidYMid meet`). No app-icon shape picker in Settings.
+- **App Icon:** Crimson `#960E14` background with transparent, background-removed `CA` monogram (`public/assets/ca-monogram-transparent.png`) centered inside a generous safe zone — zero seam in Default, Tonal, or Monochrome adaptive layers. No app-icon shape picker in Settings.
 - **Color Theme Options:** `CA` (ICAB crimson `#9A141A` default) and `System` (Android 17 Dynamic Color `dynamicLightColorScheme`/`dynamicDarkColorScheme`).
 - **Dark Mode:** `System` (default), `Light`, `Dark`.
 - **Motion:** Always Material 3 Expressive (`MotionScheme.expressive()` — no motion-scheme toggle in Settings).

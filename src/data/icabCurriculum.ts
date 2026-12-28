@@ -6,7 +6,7 @@ export const ICAB_NOTICE_URL =
 export const ANDROID_VERIFICATION_ARTICLE_URL =
   'https://www.heise.de/en/news/Starting-January-2027-Google-expands-Android-developer-verification-worldwide-11534186.html';
 
-export const APP_ICON_ASSET = '/assets/aistudio/Gemini_Generated_Image_5dad3a3c17c8d0ca_279ef1a5.jpeg';
+export const APP_ICON_ASSET = '/assets/ca-monogram-transparent.png';
 
 export interface GradeMeta {
   code: ICABGrade;
