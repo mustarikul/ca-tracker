@@ -1,0 +1,200 @@
+export type PaperLevel = 'Certificate' | 'Professional' | 'Advanced';
+
+export type ChapterPart = 'contents' | 'interactive' | 'selfTest';
+
+export type ICABGrade = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'ex' | 'ep' | 'cn';
+
+export type SessionEntryStatus = 'planned' | 'pending' | 'graded';
+
+export type ThemeMode = 'system' | 'light' | 'dark';
+
+export type ColorPalette = 'ca' | 'system';
+
+export type AppTab = 'journey' | 'papers' | 'sessions' | 'study' | 'settings';
+
+export type WidgetIconShape = 'squircle' | 'cookie' | 'scallop' | 'circle';
+
+export interface ChapterDef {
+  no: number;
+  title: string;
+  weightPct: number;
+  /** Optional missing-part simulation / syllabus overrides; defaults to all 3 present */
+  availableParts?: ChapterPart[];
+}
+
+export interface PaperDef {
+  id: string;
+  code: string;
+  name: string;
+  shortName: string;
+  level: PaperLevel;
+  aliases?: string[];
+  chapters: ChapterDef[];
+  /** Case Study uses past cases + study hours only */
+  caseStudyOnly?: boolean;
+  /** Certificate papers show "Coming Soon" for study features */
+  studyComingSoon?: boolean;
+}
+
+export interface ChapterProgress {
+  contents: boolean;
+  interactive: boolean;
+  selfTest: boolean;
+}
+
+export interface RevisionRound {
+  roundNo: number;
+  startedAt: string;
+  sourceSessionId?: string;
+  chapters: Record<number, ChapterProgress>;
+  pastPapers: string[];
+}
+
+export interface PaperPrepState {
+  /** Base checklist chapters keyed by chapter_no */
+  chapters: Record<number, ChapterProgress>;
+  /** Past paper session names solved (base prep) */
+  pastPapers: string[];
+  /** Rolling target past papers (default 10, max = total sessions) */
+  pastPaperTarget: number;
+  /** Case Study study hours goal */
+  targetHours: number;
+  /** Revision rounds started on retake */
+  revisionRounds: RevisionRound[];
+  /** Currently viewed round: 0 = base, 1+ = revision round index+1 */
+  activeRoundView: number;
+}
+
+export interface ImprovementPoint {
+  id: string;
+  text: string;
+  done: boolean;
+  createdAt: string;
+}
+
+export interface SessionPaperEntry {
+  paperId: string;
+  status: SessionEntryStatus;
+  grade?: ICABGrade;
+  /** If chosen while result from previous session is still pending */
+  provisional?: boolean;
+  /** If chosen despite eligibility warning */
+  eligibilityOverrideReason?: string;
+  /** Individual paper exam date once timetable is announced (YYYY-MM-DD) */
+  examDate?: string;
+  /** Conversion course completed toggle for grade 'cn' */
+  conversionCompleted?: boolean;
+  /** Hall of Shame improvement points for failed attempts (C, D, E only) */
+  improvementPoints: ImprovementPoint[];
+  loggedAt: string;
+}
+
+export interface ExamSessionRecord {
+  id: string;
+  name: string;
+  /** Session start date (YYYY-MM-DD), e.g., 2027-05-01 */
+  startDate: string;
+  isUpcoming: boolean;
+  isCompleted: boolean;
+  entries: SessionPaperEntry[];
+}
+
+export type StudyEntryKind = 'chapter' | 'pastPaper' | 'caseStudy' | 'general';
+
+export interface StudyLogEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  startTime: string; // HH:mm
+  durationMinutes: number;
+  paperId: string;
+  kind: StudyEntryKind;
+  chapterNo?: number;
+  chapterPart?: ChapterPart;
+  pastPaperSession?: string;
+  note?: string;
+  source: 'focus' | 'manual';
+  createdAt: string;
+}
+
+export type FocusMode = 'pomodoro' | 'deepWork' | 'stopwatch';
+
+export interface FocusTimerState {
+  running: boolean;
+  mode: FocusMode;
+  targetMinutes: number;
+  /** Epoch ms when the current active stretch began */
+  startedAt: number | null;
+  /** Accumulated ms from paused stretches */
+  accumulatedMs: number;
+  paperId: string;
+  kind: StudyEntryKind;
+  chapterNo?: number;
+  chapterPart?: ChapterPart;
+  pastPaperSession?: string;
+  note: string;
+  isBreak: boolean;
+}
+
+export interface ArticleshipState {
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  confirmedComplete: boolean;
+  confirmedAt?: string;
+  fullName: string;
+  icabRegNo: string;
+  firmName: string;
+  principalName: string;
+  hasCompletedOnboarding: boolean;
+}
+
+export interface ReleaseConfig {
+  repoUrl: string;
+  signingSecrets: string[];
+  currentVersion: string;
+  lastCheckedAt?: string;
+  autoBackupEnabled: boolean;
+  offlineKeyAcknowledged: boolean;
+}
+
+export interface VerificationChecklistState {
+  stepsDone: string[];
+}
+
+export interface TrackerState {
+  schemaVersion: number;
+  articleship: ArticleshipState;
+  /** Editable newest-first list of past paper sessions */
+  pastPaperSessions: string[];
+  /** Per-paper preparation checklists and targets */
+  paperPrep: Record<string, PaperPrepState>;
+  /** Logged exam sessions (past + upcoming May 2027) */
+  sessions: ExamSessionRecord[];
+  /** Study session entries */
+  studyLogs: StudyLogEntry[];
+  /** Running wall-clock focus timer */
+  focusTimer: FocusTimerState;
+  /** Theme & interaction preferences (motion is always Expressive) */
+  themeMode: ThemeMode;
+  colorPalette: ColorPalette;
+  hapticsEnabled: boolean;
+  iconShape: WidgetIconShape;
+  releaseConfig: ReleaseConfig;
+  verificationChecklist: VerificationChecklistState;
+  updatedAt: string;
+}
+
+export interface PaperProgressBreakdown {
+  totalPct: number;
+  pastPaperPct: number;
+  pastPapersSolvedInWindow: number;
+  pastPaperTarget: number;
+  contentsPct: number;
+  interactivePct: number;
+  selfTestPct: number;
+  completedChapters: number;
+  totalChapters: number;
+  weightSumOriginal: number;
+  wasRescaled: boolean;
+  caseStudyHours?: number;
+  caseStudyTargetHours?: number;
+}

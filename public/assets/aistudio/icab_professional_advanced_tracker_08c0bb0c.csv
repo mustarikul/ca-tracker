@@ -1,0 +1,163 @@
+level,paper,chapter_no,chapter_title,chapter_weight_pct
+Professional,Audit and Assurance,1,Reintroduction to audit and assurance,4
+Professional,Audit and Assurance,2,Responsibilities,4
+Professional,Audit and Assurance,3,Professional standards,4
+Professional,Audit and Assurance,4,Professional ethics,4
+Professional,Audit and Assurance,5,Quality management,4
+Professional,Audit and Assurance,6,Accepting engagements,3
+Professional,Audit and Assurance,7,Planning,10
+Professional,Audit and Assurance,8,Understanding the entity and its environment,9
+Professional,Audit and Assurance,9,Risk assessment,9
+Professional,Audit and Assurance,10,Audit approach,9
+Professional,Audit and Assurance,11,Performing an audit engagement,9
+Professional,Audit and Assurance,12,Audit completion,11
+Professional,Audit and Assurance,13,Reporting,11
+Professional,Audit and Assurance,14,Other assurance engagements,9
+Professional,Financial Accounting and Reporting,1,Reporting framework,4
+Professional,Financial Accounting and Reporting,2,Ethics and sustainability,3
+Professional,Financial Accounting and Reporting,3,Format of financial statements,5
+Professional,Financial Accounting and Reporting,4,Reporting financial performance,5
+Professional,Financial Accounting and Reporting,5,"Property, plant and equipment",5
+Professional,Financial Accounting and Reporting,6,Intangible assets,5
+Professional,Financial Accounting and Reporting,7,Revenue and inventories,5
+Professional,Financial Accounting and Reporting,8,Leases,5
+Professional,Financial Accounting and Reporting,9,Financial instruments,5
+Professional,Financial Accounting and Reporting,10,Other standards,4
+Professional,Financial Accounting and Reporting,11,Analysis and interpretation of financial and non-financial information,4
+Professional,Financial Accounting and Reporting,12,Group accounts: basic principles,5
+Professional,Financial Accounting and Reporting,13,Consolidated statement of financial position,5
+Professional,Financial Accounting and Reporting,14,Consolidated statements of financial performance,4
+Professional,Financial Accounting and Reporting,15,Associates and joint ventures,4
+Professional,Financial Accounting and Reporting,16,Group accounts: disposals,4
+Professional,Financial Accounting and Reporting,17,Group statement of cash flows,4
+Professional,Financial Accounting and Reporting,18,Islamic Financial Accounting and Reporting,12
+Professional,Financial Accounting and Reporting,19,Accounting and reporting standards practices,12
+Professional,Business Strategy and Technology,1,Introduction to the Business Strategy and Technology exam,1
+Professional,Business Strategy and Technology,2,Strategy and organisations,7
+Professional,Business Strategy and Technology,3,The purpose of an organisation,7
+Professional,Business Strategy and Technology,4,The macro environment,7
+Professional,Business Strategy and Technology,5,The industry and market environment,7
+Professional,Business Strategy and Technology,6,Strategic capability,6
+Professional,Business Strategy and Technology,7,Strategic options,9
+Professional,Business Strategy and Technology,8,Strategies for products and markets,9
+Professional,Business Strategy and Technology,9,Strategy and structure,5
+Professional,Business Strategy and Technology,10,Risk management,8
+Professional,Business Strategy and Technology,11,Methods of development,8
+Professional,Business Strategy and Technology,12,Evaluating and analysing performance and strategies,5
+Professional,Business Strategy and Technology,13,Business planning and functional strategies,5
+Professional,Business Strategy and Technology,14,Strategies for information,5
+Professional,Business Strategy and Technology,15,Strategies for change,4
+Professional,Business Strategy and Technology,16,"Ethics, sustainability and ESG",7
+Professional,Business Strategy and Technology,17,Spreadsheet functionality for Business Strategy and Technology,0
+Professional,Financial Management,1,Objectives,7
+Professional,Financial Management,2,Investment appraisal,11
+Professional,Financial Management,3,Risk and decision-making,10
+Professional,Financial Management,4,Sources of finance,7
+Professional,Financial Management,5,Cost of capital,7
+Professional,Financial Management,6,Capital structure and assessing financing options,6
+Professional,Financial Management,7,Equity sources and dividend policy,6
+Professional,Financial Management,8,Business valuation,10
+Professional,Financial Management,9,Managing financial risk: interest rate and other risks,18
+Professional,Financial Management,10,Managing financial risk: overseas trade,18
+Professional,Financial Management,11,Spreadsheet Formulae for Financial Management,0
+Professional,Business Planning: Taxation and Compliance,1,Sources and structure of Bangladesh income tax law,2
+Professional,Business Planning: Taxation and Compliance,2,Tax Administration and Taxes Appellate Tribunal,2
+Professional,Business Planning: Taxation and Compliance,3,Charge of income tax,2
+Professional,Business Planning: Taxation and Compliance,4,Income from employment,2
+Professional,Business Planning: Taxation and Compliance,5,Income from rent,2
+Professional,Business Planning: Taxation and Compliance,6,Income from agriculture,2
+Professional,Business Planning: Taxation and Compliance,7,Income from business of profession,2
+Professional,Business Planning: Taxation and Compliance,8,Capital gain,1
+Professional,Business Planning: Taxation and Compliance,9,Income from financial Asset,1
+Professional,Business Planning: Taxation and Compliance,10,Income from other sources,1
+Professional,Business Planning: Taxation and Compliance,11,Depreciation and amortization,1
+Professional,Business Planning: Taxation and Compliance,12,Set off and carry forward of losses,1
+Professional,Business Planning: Taxation and Compliance,13,Exemption and allowances,1
+Professional,Business Planning: Taxation and Compliance,14,Deduction or collection of tax at source,1
+Professional,Business Planning: Taxation and Compliance,15,Advance payment of tax,1
+Professional,Business Planning: Taxation and Compliance,16,Return of income,2
+Professional,Business Planning: Taxation and Compliance,17,Assessment,2
+Professional,Business Planning: Taxation and Compliance,18,Assessment of individuals,1
+Professional,Business Planning: Taxation and Compliance,19,Assessment of partnership firms,1
+Professional,Business Planning: Taxation and Compliance,20,Assessment of companies,1
+Professional,Business Planning: Taxation and Compliance,21,Liability in special cases and assessment of non-residents,1
+Professional,Business Planning: Taxation and Compliance,22,Special provisions relating to avoidance of tax,1
+Professional,Business Planning: Taxation and Compliance,23,Powers of income tax authorities including search and seizure,1
+Professional,Business Planning: Taxation and Compliance,24,Penalty,1
+Professional,Business Planning: Taxation and Compliance,25,Recovery of tax,1
+Professional,Business Planning: Taxation and Compliance,26,Double taxation relief,6
+Professional,Business Planning: Taxation and Compliance,27,Transfer pricing,6
+Professional,Business Planning: Taxation and Compliance,28,Refunds,1
+Professional,Business Planning: Taxation and Compliance,29,"Appeal, Tribunal, Reference, Revision and ADR",1
+Professional,Business Planning: Taxation and Compliance,30,Ethics,1
+Professional,Business Planning: Taxation and Compliance,31,Tax planning,1
+Professional,Business Planning: Taxation and Compliance,32,Gift tax,1
+Professional,Business Planning: Taxation and Compliance,33,Value Added Tax,32
+Professional,Business Planning: Taxation and Compliance,34,Customs,17
+Professional,Corporate Laws and Practices,1,"The Companies Act, 1994 and secretarial practices",30
+Professional,Corporate Laws and Practices,2,Laws Relating to the Securities and Exchange,20
+Professional,Corporate Laws and Practices,3,"The Bank Companies Act, 1991",15
+Professional,Corporate Laws and Practices,4,"The Finance Company Act, 2023",5
+Professional,Corporate Laws and Practices,5,"The Bangladesh Labour Act, 2006 and Bangladesh Labour Rules, 2015",10
+Professional,Corporate Laws and Practices,6,"The Insurance Act, 2010",10
+Professional,Corporate Laws and Practices,7,"Financial Reporting Act, 2015",5
+Professional,Corporate Laws and Practices,8,"Financial Reporting Council (Audit & Audit Firm Enlistment) Rules, 2022",5
+Professional,IT Governance,1,Information Technology Policies and Laws,15
+Professional,IT Governance,2,Management Information Systems and Developments in Technology,15
+Professional,IT Governance,3,"IT Governance, Organization and Strategy",20
+Professional,IT Governance,4,Information Systems Security,25
+Professional,IT Governance,5,Information Systems Auditing,25
+Advanced,Corporate Reporting,1,Introduction,1
+Advanced,Corporate Reporting,2,Principles of corporate reporting,3
+Advanced,Corporate Reporting,3,Ethics,7
+Advanced,Corporate Reporting,4,Corporate governance,4
+Advanced,Corporate Reporting,5,The statutory audit: planning and risk assessment,4
+Advanced,Corporate Reporting,6,The statutory audit: audit evidence,4
+Advanced,Corporate Reporting,7,The statutory audit: evaluating and testing internal controls,4
+Advanced,Corporate Reporting,8,"The statutory audit: finalisation, review and reporting",4
+Advanced,Corporate Reporting,9,Reporting financial performance,3
+Advanced,Corporate Reporting,10,Reporting revenue,3
+Advanced,Corporate Reporting,11,Earnings per share,3
+Advanced,Corporate Reporting,12,Reporting of assets,3
+Advanced,Corporate Reporting,13,Reporting of non-financial liabilities,3
+Advanced,Corporate Reporting,14,"Leases, government grants and borrowing costs",3
+Advanced,Corporate Reporting,15,Financial instruments: presentation and disclosure,3
+Advanced,Corporate Reporting,16,Financial instruments: recognition and measurement,3
+Advanced,Corporate Reporting,17,Financial instruments: hedge accounting,3
+Advanced,Corporate Reporting,18,Employee benefits,3
+Advanced,Corporate Reporting,19,Share-based payment,2
+Advanced,Corporate Reporting,20,Groups: types of investment and business combination,2
+Advanced,Corporate Reporting,21,Foreign currency translation and hyperinflation,2
+Advanced,Corporate Reporting,22,Income taxes,2
+Advanced,Corporate Reporting,23,Financial statement analysis 1,6
+Advanced,Corporate Reporting,24,Financial statement analysis 2,6
+Advanced,Corporate Reporting,25,Assurance and related services,4
+Advanced,Corporate Reporting,26,Environmental and social considerations,4
+Advanced,Corporate Reporting,27,Internal auditing,4
+Advanced,Corporate Reporting,28,Audit Standards and Practices in the Public Sector,7
+Advanced,Strategic Business Management and Leadership,1,Strategic analysis,5
+Advanced,Strategic Business Management and Leadership,2,Strategic choice,5
+Advanced,Strategic Business Management and Leadership,3,Strategic implementation,5
+Advanced,Strategic Business Management and Leadership,4,Strategic performance management,5
+Advanced,Strategic Business Management and Leadership,5,Strategic marketing and brand management,5
+Advanced,Strategic Business Management and Leadership,6,Corporate governance,5
+Advanced,Strategic Business Management and Leadership,7,Business risk management,5
+Advanced,Strategic Business Management and Leadership,8,Data analysis,5
+Advanced,Strategic Business Management and Leadership,9,Information strategy,4
+Advanced,Strategic Business Management and Leadership,10,Human resource management,4
+Advanced,Strategic Business Management and Leadership,11,Finance awareness,6
+Advanced,Strategic Business Management and Leadership,12,Business and securities valuation,6
+Advanced,Strategic Business Management and Leadership,13,Financial instruments and financial markets,6
+Advanced,Strategic Business Management and Leadership,14,Financial structure and financial reconstruction,6
+Advanced,Strategic Business Management and Leadership,15,Financial risk management,5
+Advanced,Strategic Business Management and Leadership,16,International financial management,5
+Advanced,Strategic Business Management and Leadership,17,Investment appraisal,5
+Advanced,Strategic Business Management and Leadership,18,Treasury and working capital management,5
+Advanced,Strategic Business Management and Leadership,19,Ethics,4
+Advanced,Strategic Business Management and Leadership,20,Leadership,4
+Advanced,Strategic Business Management and Leadership,21,Spreadsheet Formulae for Strategic Business Management & Leadership,0
+Advanced,Case Study,1,Introduction to the Case Study Learning Materials,1
+Advanced,Case Study,2,Financial statement analysis,25
+Advanced,Case Study,3,Financial data analysis,25
+Advanced,Case Study,4,Commercial analysis including business trust and ethical awareness,25
+Advanced,Case Study,5,Executive Summary,24

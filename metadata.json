@@ -1,6 +1,6 @@
 {
-  "name": "",
-  "description": "",
+  "name": "CA Tracker",
+  "description": "Track your ICAB Chartered Accountancy journey, articleship, papers, study hours, and Material 3 Expressive widgets.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
