@@ -1,3 +1,4 @@
+import {useEffect, useState} from 'react';
 import {BookOpen, CalendarDays, Compass, Settings, Timer} from 'lucide-react';
 import {AppTab} from '../../types/icab';
 import {triggerHaptic} from '../../utils/haptics';
@@ -25,6 +26,18 @@ interface M3FloatingNavProps {
   contained?: boolean;
 }
 
+function readNativeBottomInsetDp(): number | null {
+  if (typeof window === 'undefined') return null;
+  const raw = window.CATrackerBridge?.getSystemInsetsJson?.();
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as {bottom?: number};
+    return typeof parsed.bottom === 'number' && parsed.bottom > 0 ? parsed.bottom : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Shared Material 3 Expressive floating bottom toolbar used identically by both
  * the native Android WebView APK and the desktop Pixel 8a preview frame.
@@ -35,12 +48,36 @@ export function M3FloatingNav({
   contained = false,
 }: M3FloatingNavProps) {
   const activeIndex = Math.max(0, NAV_TAB_INDEX[activeTab] ?? 0);
+  const [nativeBottomDp, setNativeBottomDp] = useState<number | null>(() =>
+    contained ? null : readNativeBottomInsetDp()
+  );
+
+  useEffect(() => {
+    if (contained) return;
+    const sync = () => setNativeBottomDp(readNativeBottomInsetDp());
+    sync();
+    window.addEventListener('resize', sync);
+    window.addEventListener('focus', sync);
+    return () => {
+      window.removeEventListener('resize', sync);
+      window.removeEventListener('focus', sync);
+    };
+  }, [contained]);
+
+  // On Android gesture nav (typically ~24dp tall with centered 4dp pill -> ~10dp below pill),
+  // matching the bottom edge to the system inset leaves equal space above and below the pill.
+  const bottomOffset = contained
+    ? '16px'
+    : nativeBottomDp !== null
+    ? `${Math.max(24, Math.round(nativeBottomDp))}px`
+    : 'max(24px, env(safe-area-inset-bottom, 0px))';
 
   return (
     <div
       className={`pointer-events-none ${
         contained ? 'absolute' : 'fixed'
-      } bottom-4 left-3 right-3 ${contained ? 'z-30' : 'z-40'} flex justify-center`}
+      } left-3 right-3 ${contained ? 'z-30' : 'z-40'} flex justify-center`}
+      style={{bottom: bottomOffset}}
     >
       <nav
         aria-label="Primary navigation"

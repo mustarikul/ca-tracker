@@ -72,7 +72,7 @@ export function UpdatePromptModal({
 
   return createPortal(
     <div
-      className={`${container.isContained ? 'absolute' : 'fixed'} inset-0 z-[95] flex items-end sm:items-center justify-center p-4 bg-black/55`}
+      className={`${container.isContained ? 'absolute' : 'fixed'} inset-0 z-[95] flex items-end sm:items-center justify-center p-4 bg-black/46 backdrop-blur-[6px]`}
       role="dialog"
       aria-modal="true"
       aria-label="App update"

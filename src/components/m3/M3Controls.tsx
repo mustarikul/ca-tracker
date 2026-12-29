@@ -492,7 +492,7 @@ export function PhoneBottomSheet({
       aria-modal="true"
     >
       <div
-        className="absolute inset-0 bg-black/48 transition-opacity"
+        className="absolute inset-0 bg-black/42 backdrop-blur-[6px] transition-opacity"
         onClick={onClose}
       />
       <div

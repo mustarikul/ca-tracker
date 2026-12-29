@@ -379,7 +379,7 @@ export function M3ConfirmDialog({
       aria-modal="true"
     >
       <div
-        className="absolute inset-0 bg-black/52"
+        className="absolute inset-0 bg-black/45 backdrop-blur-[6px]"
         onClick={onClose}
       />
       <div

@@ -407,7 +407,7 @@ export default function App() {
       >
         <div
           className="flex-1 overflow-y-auto overflow-x-hidden px-4 pt-2"
-          style={{paddingBottom: 'calc(96px + env(safe-area-inset-bottom, 0px))'}}
+          style={{paddingBottom: 'calc(104px + max(24px, env(safe-area-inset-bottom, 0px)))'}}
         >
           {screenContent}
         </div>
