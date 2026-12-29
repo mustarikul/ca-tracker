@@ -1,6 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">CA Tracker</string>
-    <string name="widget_articleship_label">Articleship Days Left</string>
-    <string name="widget_articleship_desc">Milestone progress card showing days remaining in your ICAB articleship.</string>
+
+    <string name="widget_articleship_label">Articleship Milestone</string>
+    <string name="widget_articleship_desc">Days remaining and Year 1 / Year 2 progress for your ICAB training period.</string>
+
+    <string name="widget_exam_label">Exam Countdown</string>
+    <string name="widget_exam_desc">Live countdown, start date, and target papers for your next ICAB sitting.</string>
+
+    <string name="widget_rhythm_label">Study Rhythm &amp; Streak</string>
+    <string name="widget_rhythm_desc">7-day focus bar chart, today’s study time, and consecutive day streak.</string>
+
+    <string name="widget_papers_label">CA Qualification Progress</string>
+    <string name="widget_papers_desc">Passed papers out of 17 with Certificate, Professional, and Advanced progress.</string>
 </resources>

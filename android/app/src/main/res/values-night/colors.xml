@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material 3 Expressive Dark Widget Tokens -->
+    <color name="widget_bg_primary">#5E0D13</color>
+    <color name="widget_on_primary">#FFDAD6</color>
+    <color name="widget_on_primary_muted">#E7B2AC</color>
+
+    <color name="widget_bg_surface">#231A1A</color>
+    <color name="widget_surface_high">#312727</color>
+    <color name="widget_on_surface">#F3E5E3</color>
+    <color name="widget_on_surface_muted">#CBB4B2</color>
+
+    <color name="widget_bg_secondary">#3A2928</color>
+    <color name="widget_on_secondary">#F8DFDC</color>
+    <color name="widget_on_secondary_muted">#D2B7B4</color>
+
+    <color name="widget_bg_tertiary">#4F3B15</color>
+    <color name="widget_on_tertiary">#FFE0A6</color>
+    <color name="widget_on_tertiary_muted">#DEC391</color>
+
+    <color name="widget_accent">#FFB4AB</color>
+    <color name="widget_success_bg">#0C4A33</color>
+    <color name="widget_on_success">#B5F0D0</color>
+    <color name="widget_success">#8ED5B1</color>
+    <color name="widget_track">#3C302F</color>
+    <color name="widget_track_on_primary">#40FFFFFF</color>
+</resources>

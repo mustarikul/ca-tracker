@@ -44,6 +44,7 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
+import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
@@ -66,6 +67,9 @@ class MainActivity : AppCompatActivity() {
     private var previousInterruptionFilter: Int? = null
     private var appEnabledDnd: Boolean = false
     private var pendingUpdateApkFile: File? = null
+    private var pendingOpenTab: String? = null
+    private var webPageLoaded: Boolean = false
+    private var lastNightMode: Int = Configuration.UI_MODE_NIGHT_UNDEFINED
 
     private val fileChooserLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -114,6 +118,8 @@ class MainActivity : AppCompatActivity() {
 
         val isSystemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
+        lastNightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        captureOpenTabIntent(intent)
         val initialBgHex = if (isSystemDark) "#181111" else "#FFF8F7"
         val initialBgColor = Color.parseColor(initialBgHex)
         window.setBackgroundDrawable(ColorDrawable(initialBgColor))
@@ -219,6 +225,12 @@ class MainActivity : AppCompatActivity() {
                     false
                 }
             }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                webPageLoaded = true
+                dispatchOpenTabIfReady()
+            }
         }
 
         webView.webChromeClient = object : WebChromeClient() {
@@ -258,6 +270,42 @@ class MainActivity : AppCompatActivity() {
         })
 
         webView.loadUrl("https://appassets.androidplatform.net/www/index.html")
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureOpenTabIntent(intent)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val newNightMode = newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        if (newNightMode != lastNightMode) {
+            lastNightMode = newNightMode
+            // Immediately refresh home screen widget bitmaps for the new Light/Dark palette
+            WidgetHelper.refreshAll(this)
+        }
+    }
+
+    private fun captureOpenTabIntent(incoming: Intent?) {
+        val tab = incoming?.getStringExtra(WidgetHelper.EXTRA_OPEN_TAB)?.trim()
+        if (tab.isNullOrEmpty()) return
+        val allowed = setOf("journey", "papers", "sessions", "study", "widgets", "settings")
+        if (tab !in allowed) return
+        pendingOpenTab = tab
+        incoming.removeExtra(WidgetHelper.EXTRA_OPEN_TAB)
+        dispatchOpenTabIfReady()
+    }
+
+    private fun dispatchOpenTabIfReady() {
+        val tab = pendingOpenTab ?: return
+        if (!webPageLoaded || !::webView.isInitialized) return
+        pendingOpenTab = null
+        emitUpdateEvent(
+            "catracker-open-tab",
+            JSONObject().put("tab", tab)
+        )
     }
 
     override fun onResume() {
@@ -724,6 +772,64 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun syncAllWidgets(jsonPayload: String) {
+            try {
+                val root = JSONObject(jsonPayload)
+                val prefs = getSharedPreferences(WidgetHelper.PREFS_NAME, MODE_PRIVATE)
+                val editor = prefs.edit()
+
+                root.optJSONObject("articleship")?.let { a ->
+                    editor
+                        .putString("firm", a.optString("firm", "ICAB Training Period"))
+                        .putString("dates", a.optString("dates", "Open app to set dates"))
+                        .putInt("daysValue", a.optInt("daysValue", 0).coerceAtLeast(0))
+                        .putString("daysLabel", a.optString("daysLabel", "days left"))
+                        .putFloat("progressPct", a.optDouble("progressPct", 0.0).toFloat().coerceIn(0f, 100f))
+                        .putString("statusText", a.optString("statusText", "0% elapsed"))
+                        .putInt("elapsedDays", a.optInt("elapsedDays", 0).coerceAtLeast(0))
+                        .putInt("totalDays", a.optInt("totalDays", 0).coerceAtLeast(0))
+                }
+
+                root.optJSONObject("exam")?.let { e ->
+                    editor
+                        .putBoolean("exam_hasSession", e.optBoolean("hasSession", false))
+                        .putString("exam_name", e.optString("name", "No sitting scheduled"))
+                        .putString("exam_dateLabel", e.optString("dateLabel", "Date TBA"))
+                        .putInt("exam_daysLeft", e.optInt("daysLeft", 0))
+                        .putBoolean("exam_ended", e.optBoolean("ended", false))
+                        .putInt("exam_targetCount", e.optInt("targetCount", 0).coerceAtLeast(0))
+                }
+
+                root.optJSONObject("rhythm")?.let { r ->
+                    editor
+                        .putInt("rhythm_todayMins", r.optInt("todayMins", 0).coerceAtLeast(0))
+                        .putInt("rhythm_weekMins", r.optInt("weekMins", 0).coerceAtLeast(0))
+                        .putInt("rhythm_streak", r.optInt("streak", 0).coerceAtLeast(0))
+                        .putInt("rhythm_activeDays", r.optInt("activeDays", 0).coerceIn(0, 7))
+                        .putString("rhythm_daysJson", r.optJSONArray("days")?.toString() ?: "[]")
+                }
+
+                root.optJSONObject("papers")?.let { p ->
+                    editor
+                        .putInt("papers_passed", p.optInt("passed", 0).coerceAtLeast(0))
+                        .putInt("papers_total", p.optInt("total", 17).coerceAtLeast(1))
+                        .putInt("papers_certDone", p.optInt("certDone", 0).coerceAtLeast(0))
+                        .putInt("papers_certTotal", p.optInt("certTotal", 7).coerceAtLeast(1))
+                        .putInt("papers_profDone", p.optInt("profDone", 0).coerceAtLeast(0))
+                        .putInt("papers_profTotal", p.optInt("profTotal", 7).coerceAtLeast(1))
+                        .putInt("papers_advDone", p.optInt("advDone", 0).coerceAtLeast(0))
+                        .putInt("papers_advTotal", p.optInt("advTotal", 3).coerceAtLeast(1))
+                        .putInt("papers_failures", p.optInt("failures", 0).coerceAtLeast(0))
+                }
+
+                editor.apply()
+                WidgetHelper.refreshAll(this@MainActivity)
+            } catch (_: Exception) {
+                // Ignore malformed widget sync payloads safely
+            }
+        }
+
+        @JavascriptInterface
         fun getAppVersionName(): String = BuildConfig.VERSION_NAME
 
         @JavascriptInterface
@@ -956,6 +1062,7 @@ class MainActivity : AppCompatActivity() {
                             } else ""
                         }
                         if (version.isNotBlank() && apkUrl.startsWith("https://")) {
+                            val changelogArr = json.optJSONArray("changelog") ?: JSONArray()
                             emitUpdateEvent(
                                 "catracker-update-check-result",
                                 JSONObject()
@@ -965,6 +1072,7 @@ class MainActivity : AppCompatActivity() {
                                     .put("apkAsset", apkAsset)
                                     .put("apkUrl", apkUrl)
                                     .put("releaseNotes", json.optString("releaseNotes", ""))
+                                    .put("changelog", changelogArr)
                             )
                             return@execute
                         }

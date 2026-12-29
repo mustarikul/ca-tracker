@@ -11,6 +11,7 @@ import {createPortal} from 'react-dom';
 import {triggerHaptic} from '../../utils/haptics';
 import {useBackHandler} from '../../utils/backStack';
 import {getOverlayContainer} from '../../utils/portal';
+import {extractChangelogItems} from '../../utils/changelog';
 import {ExpressiveProgress} from './M3Controls';
 
 export interface AvailableUpdateInfo {
@@ -19,6 +20,7 @@ export interface AvailableUpdateInfo {
   apkAsset?: string;
   apkUrl: string;
   releaseNotes?: string;
+  changelog?: string[];
 }
 
 export type UpdateModalPhase =
@@ -65,6 +67,7 @@ export function UpdatePromptModal({
   if (!update) return null;
 
   const trimmedNotes = (update.releaseNotes || '').trim();
+  const changelogItems = extractChangelogItems(update.changelog, trimmedNotes);
   const isDownloading = phase === 'downloading';
 
   const container = getOverlayContainer();
@@ -207,14 +210,48 @@ export function UpdatePromptModal({
         )}
 
         {phase === 'available' && (
-          <p
-            className="text-[12.5px] leading-relaxed"
-            style={{color: 'var(--m3-on-surface-variant)'}}
-          >
-            {trimmedNotes
-              ? trimmedNotes.slice(0, 220)
-              : 'A newer signed CA Tracker release is ready from github.com/mustarikul/ca-tracker. All your local study logs, sessions, and results stay completely safe.'}
-          </p>
+          <div className="space-y-2.5">
+            {changelogItems.length > 0 ? (
+              <div
+                className="rounded-[22px] p-3.5 space-y-2 max-h-[168px] overflow-y-auto"
+                style={{
+                  backgroundColor: 'var(--m3-surface-container-high)',
+                  color: 'var(--m3-on-surface)',
+                }}
+              >
+                <div
+                  className="text-[11px] font-bold tracking-wide"
+                  style={{color: 'var(--m3-primary)'}}
+                >
+                  What&apos;s new
+                </div>
+                <ul className="space-y-1.5">
+                  {changelogItems.map((item, idx) => (
+                    <li
+                      key={`${idx}-${item.slice(0, 16)}`}
+                      className="flex items-start gap-2 text-[12px] leading-snug"
+                      style={{color: 'var(--m3-on-surface-variant)'}}
+                    >
+                      <span
+                        className="w-1.5 h-1.5 rounded-full mt-[6px] shrink-0"
+                        style={{backgroundColor: 'var(--m3-primary)'}}
+                      />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p
+                className="text-[12.5px] leading-relaxed"
+                style={{color: 'var(--m3-on-surface-variant)'}}
+              >
+                {trimmedNotes
+                  ? trimmedNotes.slice(0, 220)
+                  : 'A newer signed CA Tracker release is ready from github.com/mustarikul/ca-tracker. All your local study logs, sessions, and results stay completely safe.'}
+              </p>
+            )}
+          </div>
         )}
 
         {phase === 'permissionNeeded' && (

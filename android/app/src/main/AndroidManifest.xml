@@ -41,6 +41,42 @@
                 android:resource="@xml/articleship_widget_info" />
         </receiver>
 
+        <receiver
+            android:name=".ExamCountdownWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_exam_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/exam_countdown_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".StudyRhythmWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_rhythm_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/study_rhythm_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".PapersProgressWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_papers_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/papers_progress_widget_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

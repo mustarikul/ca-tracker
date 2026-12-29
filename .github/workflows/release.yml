@@ -23,6 +23,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
@@ -100,21 +102,85 @@ jobs:
             -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
             -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
 
-      - name: Package APK and rate-limit-free version.json
+      - name: Package APK, changelog, and rate-limit-free version.json
         run: |
           TAG="${{ steps.ver.outputs.tag }}"
           VER="${{ steps.ver.outputs.version_name }}"
+          CODE="${{ steps.ver.outputs.version_code }}"
           APK_NAME="ca-tracker-${TAG}.apk"
           cp android/app/build/outputs/apk/release/app-release.apk "$APK_NAME"
-          cat <<EOF > version.json
-          {
-            "version": "${VER}",
-            "versionCode": ${{ steps.ver.outputs.version_code }},
-            "packageName": "com.catracker.app",
-            "apkAsset": "${APK_NAME}",
-            "releaseNotes": "Incremental signed CA Tracker release. Keeps all local ICAB data and schema migrations."
-          }
+
+          node - <<'EOF'
+          const { execSync } = require('child_process');
+          const fs = require('fs');
+
+          const tag = process.env.TAG;
+          const ver = process.env.VER;
+          const code = Number(process.env.CODE || 0);
+          const apkName = process.env.APK_NAME;
+
+          let prevTag = '';
+          try {
+            const tags = execSync('git tag --sort=-creatordate "v*"', { encoding: 'utf8' })
+              .split('\n')
+              .map((t) => t.trim())
+              .filter(Boolean);
+            prevTag = tags.find((t) => t !== tag) || '';
+          } catch {}
+
+          let rawSubjects = [];
+          try {
+            const range = prevTag ? `${prevTag}..HEAD` : '-n 12';
+            const cmd = prevTag
+              ? `git log ${range} --no-merges --pretty=format:%s`
+              : `git log -n 12 --no-merges --pretty=format:%s`;
+            rawSubjects = execSync(cmd, { encoding: 'utf8' })
+              .split('\n')
+              .map((s) => s.trim())
+              .filter(Boolean);
+          } catch {}
+
+          const cleanCommit = (msg) =>
+            msg
+              .replace(/^(feat|fix|perf|refactor|ui|style|docs|chore|ci)(\([^)]*\))?:\s*/i, '')
+              .replace(/\s*\(#\d+\)\s*$/, '')
+              .trim();
+
+          const isNoise = (msg) =>
+            /^(merge |bump version|chore\(release\)|update version|initial commit)/i.test(msg);
+
+          const filtered = rawSubjects
+            .filter((m) => !isNoise(m))
+            .map(cleanCommit)
+            .filter((m) => m.length >= 4);
+
+          const unique = Array.from(new Set(filtered)).slice(0, 8);
+          const changelog = unique.length > 0
+            ? unique
+            : ['Refreshed signed release with stability and UI improvements.'];
+
+          const releaseNotes = [
+            `### What's new in v${ver}`,
+            ...changelog.map((item) => `- ${item}`),
+          ].join('\n');
+
+          const versionJson = {
+            version: ver,
+            versionCode: code,
+            packageName: 'com.catracker.app',
+            apkAsset: apkName,
+            releaseNotes,
+            changelog,
+          };
+
+          fs.writeFileSync('version.json', JSON.stringify(versionJson, null, 2) + '\n');
+          fs.writeFileSync('release-notes.md', releaseNotes + '\n');
           EOF
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
+          VER: ${{ steps.ver.outputs.version_name }}
+          CODE: ${{ steps.ver.outputs.version_code }}
+          APK_NAME: ca-tracker-${{ steps.ver.outputs.tag }}.apk
 
       - name: Remove temporary keystore
         if: always()
@@ -125,6 +191,7 @@ jobs:
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
           target_commitish: ${{ github.sha }}
+          body_path: release-notes.md
           generate_release_notes: true
           files: |
             ca-tracker-*.apk

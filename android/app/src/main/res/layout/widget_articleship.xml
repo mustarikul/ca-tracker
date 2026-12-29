@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_root"
+    android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
@@ -24,7 +24,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Articleship"
-                android:textColor="#7D2B2F"
+                android:textColor="@color/widget_on_primary_muted"
                 android:textSize="11sp"
                 android:textStyle="bold" />
 
@@ -36,7 +36,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="ICAB Training Period"
-                android:textColor="#410004"
+                android:textColor="@color/widget_on_primary"
                 android:textSize="17sp"
                 android:textStyle="bold" />
 
@@ -48,7 +48,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="Open app to set dates"
-                android:textColor="#5D2225"
+                android:textColor="@color/widget_on_primary_muted"
                 android:textSize="11.5sp" />
         </LinearLayout>
 
@@ -65,7 +65,7 @@
                 android:fontFeatureSettings="tnum"
                 android:includeFontPadding="false"
                 android:text="0"
-                android:textColor="#410004"
+                android:textColor="@color/widget_on_primary"
                 android:textSize="34sp"
                 android:textStyle="bold" />
 
@@ -75,7 +75,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="1dp"
                 android:text="days left"
-                android:textColor="#6B1D21"
+                android:textColor="@color/widget_on_primary_muted"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -84,7 +84,7 @@
     <ImageView
         android:id="@+id/widget_progress_img"
         android:layout_width="match_parent"
-        android:layout_height="16dp"
+        android:layout_height="15dp"
         android:layout_marginTop="12dp"
         android:contentDescription="@string/widget_articleship_label"
         android:scaleType="fitXY" />
@@ -102,7 +102,7 @@
             android:layout_weight="1"
             android:gravity="start"
             android:text="Start"
-            android:textColor="#410004"
+            android:textColor="@color/widget_on_primary"
             android:textSize="10sp"
             android:textStyle="bold" />
 
@@ -113,7 +113,7 @@
             android:layout_weight="1"
             android:gravity="center"
             android:text="Year 1"
-            android:textColor="#7D2B2F"
+            android:textColor="@color/widget_on_primary_muted"
             android:textSize="10sp"
             android:textStyle="bold" />
 
@@ -124,7 +124,7 @@
             android:layout_weight="1"
             android:gravity="center"
             android:text="Year 2"
-            android:textColor="#7D2B2F"
+            android:textColor="@color/widget_on_primary_muted"
             android:textSize="10sp"
             android:textStyle="bold" />
 
@@ -135,7 +135,7 @@
             android:layout_weight="1"
             android:gravity="end"
             android:text="Finish"
-            android:textColor="#7D2B2F"
+            android:textColor="@color/widget_on_primary_muted"
             android:textSize="10sp"
             android:textStyle="bold" />
     </LinearLayout>
@@ -153,7 +153,7 @@
             android:layout_weight="1"
             android:fontFeatureSettings="tnum"
             android:text="0% elapsed"
-            android:textColor="#410004"
+            android:textColor="@color/widget_on_primary"
             android:textSize="11.5sp"
             android:textStyle="bold" />
 
@@ -163,7 +163,7 @@
             android:layout_height="wrap_content"
             android:fontFeatureSettings="tnum"
             android:text="0 / 0 days"
-            android:textColor="#5D2225"
+            android:textColor="@color/widget_on_primary_muted"
             android:textSize="11.5sp"
             android:textStyle="bold" />
     </LinearLayout>

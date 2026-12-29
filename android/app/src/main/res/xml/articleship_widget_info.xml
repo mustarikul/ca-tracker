@@ -6,6 +6,7 @@
     android:targetCellHeight="2"
     android:updatePeriodMillis="1800000"
     android:initialLayout="@layout/widget_articleship"
+    android:previewLayout="@layout/widget_articleship_preview"
     android:description="@string/widget_articleship_desc"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen" />

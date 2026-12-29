@@ -51,6 +51,7 @@ declare global {
         elapsedDays: number,
         totalDays: number
       ) => void;
+      syncAllWidgets?: (jsonPayload: string) => void;
       getAppVersionName?: () => string;
       getAppVersionCode?: () => number;
       fetchReleaseMetadata?: (repoSlug: string) => void;

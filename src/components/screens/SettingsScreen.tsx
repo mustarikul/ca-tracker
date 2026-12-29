@@ -24,6 +24,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import {ColorPalette, ThemeMode, TrackerState} from '../../types/icab';
+import {extractChangelogItems} from '../../utils/changelog';
 import {triggerHaptic} from '../../utils/haptics';
 import {
   ContainedLoader,
@@ -58,6 +59,7 @@ interface RemoteReleaseInfo {
   apkAsset?: string;
   apkUrl?: string;
   releaseNotes?: string;
+  changelog?: string[];
 }
 
 function compareSemver(a: string, b: string): number {
@@ -184,6 +186,7 @@ export function SettingsScreen({
         apkAsset: detail.apkAsset,
         apkUrl: detail.apkUrl,
         releaseNotes: detail.releaseNotes,
+        changelog: Array.isArray(detail.changelog) ? detail.changelog : undefined,
       });
     };
 
@@ -304,6 +307,7 @@ export function SettingsScreen({
         apkAsset: apkAsset?.name,
         apkUrl,
         releaseNotes: rel.body || '',
+        changelog: extractChangelogItems(undefined, rel.body || ''),
       };
       setRemoteRelease(resolved);
       onUpdateReleaseConfig({lastCheckedAt: new Date().toLocaleTimeString()});
@@ -747,11 +751,41 @@ export function SettingsScreen({
                 #{remoteRelease.versionCode}
               </span>
             </div>
-            {remoteRelease.releaseNotes && (
-              <p className="text-[11.5px] opacity-90 leading-relaxed">
-                {remoteRelease.releaseNotes}
-              </p>
-            )}
+            {(() => {
+              const items = extractChangelogItems(
+                remoteRelease.changelog,
+                remoteRelease.releaseNotes
+              );
+              if (items.length > 0) {
+                return (
+                  <div className="space-y-1.5 pt-0.5">
+                    <div className="text-[10.5px] font-bold opacity-80">What&apos;s new</div>
+                    <ul className="space-y-1">
+                      {items.map((item, idx) => (
+                        <li
+                          key={`${idx}-${item.slice(0, 14)}`}
+                          className="flex items-start gap-2 text-[11.5px] leading-snug opacity-95"
+                        >
+                          <span
+                            className="w-1.5 h-1.5 rounded-full mt-[5px] shrink-0"
+                            style={{backgroundColor: 'var(--m3-primary)'}}
+                          />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              }
+              if (remoteRelease.releaseNotes) {
+                return (
+                  <p className="text-[11.5px] opacity-90 leading-relaxed">
+                    {remoteRelease.releaseNotes}
+                  </p>
+                );
+              }
+              return null;
+            })()}
             <button
               type="button"
               onClick={handleDownloadAndInstall}

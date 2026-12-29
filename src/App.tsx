@@ -14,15 +14,19 @@ import {
   UpdateModalPhase,
   UpdatePromptModal,
 } from './components/m3/UpdatePromptModal';
-import {PAPER_BY_ID} from './data/icabCurriculum';
+import {GRADE_DEFS, ICAB_PAPERS, PAPER_BY_ID} from './data/icabCurriculum';
 import {useTrackerStore} from './store/useTrackerStore';
 import {AppTab, PaperLevel} from './types/icab';
 import {runTopBackHandler} from './utils/backStack';
+import {extractChangelogItems} from './utils/changelog';
 import {triggerHaptic} from './utils/haptics';
 import {
   computeArticleshipSummary,
+  computePaperStatuses,
   formatDisplayDate,
   formatShortDate,
+  getUpcomingSessionCountdown,
+  todayISO,
 } from './utils/calculations';
 
 export default function App() {
@@ -94,6 +98,7 @@ export default function App() {
           apkAsset: d.apkAsset,
           apkUrl: d.apkUrl,
           releaseNotes: d.releaseNotes,
+          changelog: Array.isArray(d.changelog) ? d.changelog : undefined,
         });
       }
     };
@@ -133,6 +138,7 @@ export default function App() {
             apkAsset: apkAsset?.name,
             apkUrl,
             releaseNotes: rel.body || '',
+            changelog: extractChangelogItems(undefined, rel.body || ''),
           });
         }
       } catch {
@@ -230,40 +236,164 @@ export default function App() {
     };
   }, [activeTab, needsOnboarding]);
 
-  // Sync live articleship state to the native Android Home Screen widget
+  // Listen for native Android widget deep-link tab routing
   useEffect(() => {
-    const sync = window.CATrackerBridge?.syncWidget;
-    if (!sync) return;
-    const summary = computeArticleshipSummary(store.state.articleship);
-    const daysVal = summary.status === 'upcoming' ? summary.daysUntilStart : summary.daysLeft;
+    const onOpenTab = (ev: Event) => {
+      const requested = (ev as CustomEvent<{tab?: string}>).detail?.tab;
+      if (!requested || needsOnboarding) return;
+      const validTabs: AppTab[] = ['journey', 'papers', 'sessions', 'study', 'settings'];
+      if (validTabs.includes(requested as AppTab)) {
+        navigateTab(requested as AppTab);
+      }
+    };
+    window.addEventListener('catracker-open-tab', onOpenTab);
+    return () => window.removeEventListener('catracker-open-tab', onOpenTab);
+  }, [needsOnboarding]);
+
+  // Sync all 4 live home screen widgets to native Android SharedPreferences
+  useEffect(() => {
+    const syncAll = window.CATrackerBridge?.syncAllWidgets;
+    const syncLegacy = window.CATrackerBridge?.syncWidget;
+    if (!syncAll && !syncLegacy) return;
+
+    const now = new Date();
+    const art = computeArticleshipSummary(store.state.articleship, now);
+    const daysVal = art.status === 'upcoming' ? art.daysUntilStart : art.daysLeft;
     const daysLabel =
-      summary.status === 'completed'
+      art.status === 'completed'
         ? 'complete'
-        : summary.status === 'upcoming'
+        : art.status === 'upcoming'
         ? 'to start'
-        : summary.status === 'endedPending'
+        : art.status === 'endedPending'
         ? 'ended'
         : 'days left';
     const dates = `${formatShortDate(store.state.articleship.startDate)} – ${formatDisplayDate(store.state.articleship.endDate)}`;
     const statusText =
-      summary.status === 'completed'
-        ? 'Completed'
-        : `${Math.round(summary.progressPct)}% elapsed`;
+      art.status === 'completed' ? 'Completed' : `${Math.round(art.progressPct)}% elapsed`;
+
+    const upcoming = store.state.sessions.find((s) => s.isUpcoming);
+    const countdown = upcoming ? getUpcomingSessionCountdown(upcoming.startDate, now) : null;
+
+    const shiftISO = (base: string, delta: number) => {
+      const [y, m, d] = base.split('-').map((n) => parseInt(n, 10));
+      const dt = new Date(y, (m || 1) - 1, d || 1);
+      dt.setDate(dt.getDate() + delta);
+      return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    };
+
+    const todayStr = todayISO();
+    const minsByDate = new Map<string, number>();
+    for (const log of store.state.studyLogs) {
+      minsByDate.set(log.date, (minsByDate.get(log.date) || 0) + log.durationMinutes);
+    }
+
+    const days: {label: string; mins: number; isToday: boolean}[] = [];
+    let weekMins = 0;
+    let activeDays = 0;
+    for (let i = -6; i <= 0; i++) {
+      const iso = shiftISO(todayStr, i);
+      const [y, m, d] = iso.split('-').map((n) => parseInt(n, 10));
+      const dt = new Date(y, (m || 1) - 1, d || 1);
+      const mins = minsByDate.get(iso) || 0;
+      weekMins += mins;
+      if (mins > 0) activeDays += 1;
+      days.push({
+        label: dt.toLocaleDateString('en-US', {weekday: 'narrow'}),
+        mins,
+        isToday: i === 0,
+      });
+    }
+
+    let streak = 0;
+    let cursor = (minsByDate.get(todayStr) || 0) > 0 ? 0 : -1;
+    while (streak < 365) {
+      if ((minsByDate.get(shiftISO(todayStr, cursor)) || 0) > 0) {
+        streak += 1;
+        cursor -= 1;
+      } else {
+        break;
+      }
+    }
+
+    const statuses = computePaperStatuses(store.state.sessions);
+    const passed = ICAB_PAPERS.filter((p) => statuses[p.id]?.isPassed).length;
+    const countLevel = (level: PaperLevel) => {
+      const list = ICAB_PAPERS.filter((p) => p.level === level);
+      return {
+        done: list.filter((p) => statuses[p.id]?.isPassed).length,
+        total: list.length,
+      };
+    };
+    const cert = countLevel('Certificate');
+    const prof = countLevel('Professional');
+    const adv = countLevel('Advanced');
+    const failures = store.state.sessions.reduce(
+      (sum, s) =>
+        sum +
+        s.entries.filter(
+          (e) => e.status === 'graded' && e.grade && GRADE_DEFS[e.grade].goesToHallOfShame
+        ).length,
+      0
+    );
+
     try {
-      sync(
-        store.state.articleship.firmName || 'ICAB Training Period',
-        dates,
-        daysVal,
-        daysLabel,
-        summary.progressPct,
-        statusText,
-        summary.elapsedDays,
-        summary.totalDays
-      );
+      if (syncAll) {
+        syncAll(
+          JSON.stringify({
+            articleship: {
+              firm: store.state.articleship.firmName || 'ICAB Training Period',
+              dates,
+              daysValue: daysVal,
+              daysLabel,
+              progressPct: art.progressPct,
+              statusText,
+              elapsedDays: art.elapsedDays,
+              totalDays: art.totalDays,
+            },
+            exam: {
+              hasSession: Boolean(upcoming),
+              name: upcoming?.name || 'No sitting scheduled',
+              dateLabel: upcoming?.startDate ? formatShortDate(upcoming.startDate) : 'Date TBA',
+              daysLeft: countdown ? countdown.days : 0,
+              ended: Boolean(countdown?.isPast),
+              targetCount: upcoming?.entries.length || 0,
+            },
+            rhythm: {
+              todayMins: minsByDate.get(todayStr) || 0,
+              weekMins,
+              streak,
+              activeDays,
+              days,
+            },
+            papers: {
+              passed,
+              total: ICAB_PAPERS.length,
+              certDone: cert.done,
+              certTotal: cert.total,
+              profDone: prof.done,
+              profTotal: prof.total,
+              advDone: adv.done,
+              advTotal: adv.total,
+              failures,
+            },
+          })
+        );
+      } else if (syncLegacy) {
+        syncLegacy(
+          store.state.articleship.firmName || 'ICAB Training Period',
+          dates,
+          daysVal,
+          daysLabel,
+          art.progressPct,
+          statusText,
+          art.elapsedDays,
+          art.totalDays
+        );
+      }
     } catch {
       // ignore bridge errors on non-native environments
     }
-  }, [store.state.articleship]);
+  }, [store.state.articleship, store.state.sessions, store.state.studyLogs]);
 
   const handleOpenPapersLevel = (level: PaperLevel) => {
     setPapersLevel(level);

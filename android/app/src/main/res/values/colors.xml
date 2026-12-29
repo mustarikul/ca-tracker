@@ -3,4 +3,29 @@
     <color name="ic_launcher_background">#960E14</color>
     <color name="surface_light">#FFF8F7</color>
     <color name="surface_dark">#181111</color>
+
+    <!-- Material 3 Expressive Light Widget Tokens -->
+    <color name="widget_bg_primary">#FFDAD6</color>
+    <color name="widget_on_primary">#410004</color>
+    <color name="widget_on_primary_muted">#7D2B2F</color>
+
+    <color name="widget_bg_surface">#FEF1F0</color>
+    <color name="widget_surface_high">#F2E5E4</color>
+    <color name="widget_on_surface">#231919</color>
+    <color name="widget_on_surface_muted">#5D4A48</color>
+
+    <color name="widget_bg_secondary">#F6DDD9</color>
+    <color name="widget_on_secondary">#2C1514</color>
+    <color name="widget_on_secondary_muted">#664644</color>
+
+    <color name="widget_bg_tertiary">#FFE0A6</color>
+    <color name="widget_on_tertiary">#271900</color>
+    <color name="widget_on_tertiary_muted">#664D1E</color>
+
+    <color name="widget_accent">#9A141A</color>
+    <color name="widget_success_bg">#B5F0D0</color>
+    <color name="widget_on_success">#002113</color>
+    <color name="widget_success">#1E6B4C</color>
+    <color name="widget_track">#E3D2D0</color>
+    <color name="widget_track_on_primary">#B8FFFFFF</color>
 </resources>

@@ -1,14 +1,11 @@
 package com.catracker.app
 
-import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.widget.RemoteViews
@@ -26,7 +23,7 @@ class ArticleshipWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
-        const val PREFS_NAME = "ca_tracker_widget_prefs"
+        const val PREFS_NAME = WidgetHelper.PREFS_NAME
 
         fun refreshAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
@@ -68,9 +65,9 @@ class ArticleshipWidgetProvider : AppWidgetProvider() {
                 if (totalDays > 0) "$elapsedDays / $totalDays days" else "Sync in app"
             )
 
-            // Highlight reached milestone labels to match the preview card
-            val reachedColor = Color.parseColor("#410004")
-            val mutedColor = Color.argb(128, 125, 43, 47)
+            // Adaptive Light/Dark milestone label emphasis
+            val reachedColor = WidgetHelper.color(context, R.color.widget_on_primary)
+            val mutedColor = WidgetHelper.color(context, R.color.widget_on_primary_muted)
             views.setTextColor(R.id.widget_milestone_start, if (progressPct >= 0f) reachedColor else mutedColor)
             views.setTextColor(R.id.widget_milestone_y1, if (progressPct >= 33.3f) reachedColor else mutedColor)
             views.setTextColor(R.id.widget_milestone_y2, if (progressPct >= 66.6f) reachedColor else mutedColor)
@@ -78,28 +75,22 @@ class ArticleshipWidgetProvider : AppWidgetProvider() {
 
             views.setImageViewBitmap(
                 R.id.widget_progress_img,
-                renderMilestoneBarBitmap(progressPct, isCompleted)
+                renderMilestoneBarBitmap(context, progressPct, isCompleted)
             )
 
-            val launchIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
-            val pendingIntent = PendingIntent.getActivity(
-                context,
-                0,
-                launchIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val pendingIntent = WidgetHelper.buildLaunchPendingIntent(
+                context = context,
+                requestCode = 101,
+                tab = "journey"
             )
-            views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
+            // Attach to @android:id/background so Android 12-17 morphs from rounded container
+            views.setOnClickPendingIntent(android.R.id.background, pendingIntent)
 
             manager.updateAppWidget(widgetId, views)
         }
 
-        /**
-         * Renders a crisp rounded horizontal milestone progress bar with subtle
-         * Year 1 (33.3%) and Year 2 (66.6%) marker ticks to match the preview card.
-         */
         private fun renderMilestoneBarBitmap(
+            context: Context,
             progressPct: Float,
             isCompleted: Boolean
         ): Bitmap {
@@ -111,23 +102,31 @@ class ArticleshipWidgetProvider : AppWidgetProvider() {
 
             val trackRect = RectF(0f, 0f, width.toFloat(), height.toFloat())
             val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.argb(107, 255, 255, 255)
+                color = WidgetHelper.color(context, R.color.widget_track_on_primary)
                 style = Paint.Style.FILL
             }
             canvas.drawRoundRect(trackRect, radius, radius, trackPaint)
 
             val clamped = progressPct.coerceIn(0f, 100f)
-            val fillWidth = (width * (clamped / 100f)).coerceAtLeast(height.toFloat()).coerceAtMost(width.toFloat())
-            val fillRect = RectF(0f, 0f, fillWidth, height.toFloat())
-            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor(if (isCompleted) "#146C2E" else "#9A141A")
-                style = Paint.Style.FILL
+            if (clamped > 0f) {
+                val fillWidth = (width * (clamped / 100f))
+                    .coerceAtLeast(height.toFloat())
+                    .coerceAtMost(width.toFloat())
+                val fillRect = RectF(0f, 0f, fillWidth, height.toFloat())
+                val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = WidgetHelper.color(
+                        context,
+                        if (isCompleted) R.color.widget_success else R.color.widget_accent
+                    )
+                    style = Paint.Style.FILL
+                }
+                canvas.drawRoundRect(fillRect, radius, radius, fillPaint)
             }
-            canvas.drawRoundRect(fillRect, radius, radius, fillPaint)
 
-            // Subtle Year 1 & Year 2 milestone ticks
+            // Year 1 & Year 2 marker ticks
             val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.argb(95, 255, 255, 255)
+                color = WidgetHelper.color(context, R.color.widget_bg_primary)
+                alpha = 180
                 style = Paint.Style.FILL
             }
             val tickW = 4f
