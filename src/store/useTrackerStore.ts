@@ -29,33 +29,8 @@ declare global {
       setSystemBarsAppearance?: (bgHex: string, isLight: boolean) => void;
       getDynamicColorsJson?: () => string;
       haptic?: (kind: 'tap' | 'longPress' | 'confirm' | 'reject') => void;
-      hasNotificationPermission?: () => boolean;
-      requestNotificationPermission?: () => void;
-      canPostPromotedNotifications?: () => boolean;
-      openPromotedNotificationsSettings?: () => void;
-      hasDndPermission?: () => boolean;
-      requestDndPermission?: () => void;
-      setDndEnabled?: (enabled: boolean) => boolean;
-      isDndEnabled?: () => boolean;
+      is24HourFormat?: () => boolean;
       setFocusFullscreenMode?: (enabled: boolean, showOverLockScreen: boolean) => void;
-      showStudyNotification?: (
-        title: string,
-        body: string,
-        clockText: string,
-        isRunning: boolean
-      ) => void;
-      updateLiveStudyNotification?: (
-        paperTitle: string,
-        subtitle: string,
-        modeLabel: string,
-        clockText: string,
-        progressPct: number,
-        isRunning: boolean,
-        isCountdown: boolean,
-        targetEndEpochMs: number,
-        startedEpochMs: number
-      ) => void;
-      cancelStudyNotification?: () => void;
       saveBackupFile?: (filename: string, jsonContent: string) => void;
       syncWidget?: (
         firm: string,
@@ -1516,10 +1491,6 @@ export function useTrackerStore() {
         };
         const nextTimers = {...prev.focusTimers, [targetMode]: nextClock};
         const shouldMirror = targetMode === prev.focusTimer.mode;
-        const anyStillRunning = Object.values(nextTimers).some((c) => c.running);
-        if (!anyStillRunning) {
-          window.CATrackerBridge?.cancelStudyNotification?.();
-        }
         return {
           ...prev,
           focusTimers: nextTimers,
@@ -1698,12 +1669,6 @@ export function useTrackerStore() {
         };
       });
 
-      const anyOtherRunning = (Object.keys(state.focusTimers) as FocusMode[]).some(
-        (m) => m !== targetMode && state.focusTimers[m].running
-      );
-      if (!anyOtherRunning) {
-        window.CATrackerBridge?.cancelStudyNotification?.();
-      }
       return minutes;
     },
     [state.focusTimer, state.focusTimers, update]
@@ -1717,9 +1682,6 @@ export function useTrackerStore() {
   const setStudyNotificationsEnabled = useCallback(
     (enabled: boolean) => {
       triggerHaptic('tap', 10);
-      if (!enabled) {
-        window.CATrackerBridge?.cancelStudyNotification?.();
-      }
       update((prev) => ({...prev, studyNotificationsEnabled: enabled}));
     },
     [update]
@@ -1811,7 +1773,6 @@ export function useTrackerStore() {
 
   const resetAllData = useCallback(() => {
     triggerHaptic('reject', [20, 30, 20]);
-    window.CATrackerBridge?.cancelStudyNotification?.();
     setState(createInitialSeedState());
   }, []);
 

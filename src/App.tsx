@@ -300,7 +300,6 @@ export default function App() {
           onStartPause={store.startPauseFocusTimer}
           onReset={store.resetFocusTimer}
           onCompleteFocusWithObjectives={store.completeFocusSessionWithObjectives}
-          onSetStudyNotificationsEnabled={store.setStudyNotificationsEnabled}
           onSetStudyDndEnabled={store.setStudyDndEnabled}
           onAddLog={store.addStudyLog}
           onUpdateLog={store.updateStudyLog}

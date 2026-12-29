@@ -1,16 +1,7 @@
 package com.catracker.app
 
-import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -20,7 +11,7 @@ import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import android.provider.Settings
+import android.text.format.DateFormat
 import android.view.HapticFeedbackConstants
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -61,28 +52,7 @@ class MainActivity : AppCompatActivity() {
     private var lastBarRightPx: Int = 0
     private var lastBarBottomPx: Int = 0
     private var fullscreenFocusActive: Boolean = false
-    private var previousInterruptionFilter: Int? = null
-    private var appEnabledDnd: Boolean = false
-    private var lastNotifSignature: String = ""
-    private var lastNotifPostMs: Long = 0L
-    private var timerActionReceiverRegistered = false
-
-    private val timerActionReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            val action = when (intent?.action) {
-                ACTION_TIMER_TOGGLE -> "toggle"
-                ACTION_TIMER_RESET -> "reset"
-                ACTION_TIMER_FINISH -> "finish"
-                else -> return
-            }
-            emitUpdateEvent("catracker-timer-action", JSONObject().put("action", action))
-        }
-    }
-
-    private val notifPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            notifyPermissionState(granted)
-        }
+    private var fullscreenLockOverlayActive: Boolean = false
 
     private val fileChooserLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -128,8 +98,6 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        ensureNotificationChannel()
-        registerTimerReceiver()
 
         val isSystemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -271,17 +239,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Notify web layer of fresh permission states (DND / Live Updates) when returning from Settings
-        val nm = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager
-        val dndGranted = nm?.isNotificationPolicyAccessGranted ?: false
-        val promotedAllowed = checkCanPostPromotedNotifications()
+        // Sync Android 12h / 24h clock format preference whenever user returns to the app
         emitUpdateEvent(
-            "catracker-permissions-changed",
-            JSONObject()
-                .put("dndGranted", dndGranted)
-                .put("dndEnabled", isDndCurrentlyActive())
-                .put("promotedAllowed", promotedAllowed)
+            "catracker-system-format",
+            JSONObject().put("is24Hour", DateFormat.is24HourFormat(this))
         )
+        if (fullscreenFocusActive) {
+            applyFullscreenAndLockScreen(true, fullscreenLockOverlayActive)
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -296,32 +261,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        if (timerActionReceiverRegistered) {
-            try {
-                unregisterReceiver(timerActionReceiver)
-            } catch (_: Exception) {
-                // ignore
-            }
-            timerActionReceiverRegistered = false
-        }
         updateExecutor.shutdownNow()
         super.onDestroy()
-    }
-
-    private fun registerTimerReceiver() {
-        if (timerActionReceiverRegistered) return
-        val filter = IntentFilter().apply {
-            addAction(ACTION_TIMER_TOGGLE)
-            addAction(ACTION_TIMER_RESET)
-            addAction(ACTION_TIMER_FINISH)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(timerActionReceiver, filter, RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(timerActionReceiver, filter)
-        }
-        timerActionReceiverRegistered = true
     }
 
     private fun emitUpdateEvent(eventName: String, detail: JSONObject) {
@@ -336,26 +277,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun checkCanPostPromotedNotifications(): Boolean {
-        val manager = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return false
-        return try {
-            val method = manager.javaClass.getMethod("canPostPromotedNotifications")
-            method.invoke(manager) as? Boolean ?: true
-        } catch (_: Exception) {
-            true
-        }
-    }
-
-    private fun isDndCurrentlyActive(): Boolean {
-        val manager = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return false
-        val filter = manager.currentInterruptionFilter
-        return filter == NotificationManager.INTERRUPTION_FILTER_PRIORITY ||
-            filter == NotificationManager.INTERRUPTION_FILTER_ALARMS ||
-            filter == NotificationManager.INTERRUPTION_FILTER_NONE
-    }
-
     private fun applyFullscreenAndLockScreen(enabled: Boolean, showOverLockScreen: Boolean) {
         fullscreenFocusActive = enabled
+        fullscreenLockOverlayActive = enabled && showOverLockScreen
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         if (enabled) {
             controller.systemBarsBehavior =
@@ -381,7 +305,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val allowLockOverlay = enabled && showOverLockScreen
+        val allowLockOverlay = fullscreenLockOverlayActive
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(allowLockOverlay)
             setTurnScreenOn(allowLockOverlay)
@@ -402,42 +326,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun ensureNotificationChannel() {
-        val manager = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        val channel = NotificationChannel(
-            STUDY_CHANNEL_ID,
-            "Live study timer",
-            NotificationManager.IMPORTANCE_DEFAULT
-        ).apply {
-            description = "Promoted live progress updates for your active CA Tracker focus session."
-            setShowBadge(false)
-            setSound(null, null)
-            enableVibration(false)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-        }
-        manager.createNotificationChannel(channel)
-    }
-
-    private fun hasNotifPermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-        } else {
-            true
-        }
-    }
-
-    private fun notifyPermissionState(granted: Boolean) {
-        runOnUiThread {
-            webView.evaluateJavascript(
-                "window.dispatchEvent(new CustomEvent('catracker-notif-permission', { detail: { granted: $granted } }));",
-                null
-            )
-        }
-    }
-
     private fun hexColor(resId: Int): String {
         val value = ContextCompat.getColor(this, resId) and 0xFFFFFF
         return String.format("#%06X", value)
@@ -446,6 +334,9 @@ class MainActivity : AppCompatActivity() {
     inner class NativeBridge {
         @JavascriptInterface
         fun isAndroidApp(): Boolean = true
+
+        @JavascriptInterface
+        fun is24HourFormat(): Boolean = DateFormat.is24HourFormat(this@MainActivity)
 
         @JavascriptInterface
         fun getSystemInsetsJson(): String {
@@ -576,281 +467,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun hasNotificationPermission(): Boolean = hasNotifPermission()
-
-        @JavascriptInterface
-        fun requestNotificationPermission() {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                if (hasNotifPermission()) {
-                    notifyPermissionState(true)
-                } else {
-                    runOnUiThread {
-                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                }
-            } else {
-                notifyPermissionState(true)
-            }
-        }
-
-        @JavascriptInterface
-        fun showStudyNotification(
-            title: String,
-            body: String,
-            clockText: String,
-            isRunning: Boolean
-        ) {
-            updateLiveStudyNotification(
-                title,
-                body,
-                "Focus",
-                clockText,
-                0f,
-                isRunning,
-                false,
-                0L,
-                System.currentTimeMillis()
-            )
-        }
-
-        @JavascriptInterface
-        fun canPostPromotedNotifications(): Boolean = checkCanPostPromotedNotifications()
-
-        @JavascriptInterface
-        fun openPromotedNotificationsSettings() {
-            runOnUiThread {
-                try {
-                    val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                            putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                    } else {
-                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                            data = Uri.parse("package:$packageName")
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                    }
-                    startActivity(intent)
-                } catch (_: Exception) {
-                    // ignore
-                }
-            }
-        }
-
-        @JavascriptInterface
-        fun hasDndPermission(): Boolean {
-            val manager = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return false
-            return manager.isNotificationPolicyAccessGranted
-        }
-
-        @JavascriptInterface
-        fun requestDndPermission() {
-            runOnUiThread {
-                try {
-                    val intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    startActivity(intent)
-                } catch (_: Exception) {
-                    // ignore
-                }
-            }
-        }
-
-        @JavascriptInterface
-        fun isDndEnabled(): Boolean = isDndCurrentlyActive()
-
-        @JavascriptInterface
-        fun setDndEnabled(enabled: Boolean): Boolean {
-            val manager = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return false
-            if (!manager.isNotificationPolicyAccessGranted) return false
-            return try {
-                if (enabled) {
-                    if (!appEnabledDnd) {
-                        previousInterruptionFilter = manager.currentInterruptionFilter
-                    }
-                    manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
-                    appEnabledDnd = true
-                    true
-                } else {
-                    if (appEnabledDnd) {
-                        val restore = previousInterruptionFilter ?: NotificationManager.INTERRUPTION_FILTER_ALL
-                        manager.setInterruptionFilter(restore)
-                        appEnabledDnd = false
-                        previousInterruptionFilter = null
-                    } else {
-                        manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
-                    }
-                    true
-                }
-            } catch (_: Exception) {
-                false
-            }
-        }
-
-        @JavascriptInterface
         fun setFocusFullscreenMode(enabled: Boolean, showOverLockScreen: Boolean) {
             runOnUiThread {
                 applyFullscreenAndLockScreen(enabled, showOverLockScreen)
             }
-        }
-
-        @JavascriptInterface
-        fun updateLiveStudyNotification(
-            paperTitle: String,
-            subtitle: String,
-            modeLabel: String,
-            clockText: String,
-            progressPct: Float,
-            isRunning: Boolean,
-            isCountdown: Boolean,
-            targetEndEpochMs: Long,
-            startedEpochMs: Long
-        ) {
-            if (!hasNotifPermission()) return
-            val manager = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return
-
-            // Deduplicate identical updates so Android 16 doesn't throttle or demote our Live Update pill
-            val bucketPct = (progressPct.toInt() / 2) * 2
-            val roundedAnchor = if (isCountdown) targetEndEpochMs / 2000L else startedEpochMs / 2000L
-            val sig = "$paperTitle|$subtitle|$modeLabel|$isRunning|$isCountdown|$roundedAnchor|$bucketPct"
-            val nowMs = System.currentTimeMillis()
-            if (isRunning && sig == lastNotifSignature && nowMs - lastNotifPostMs < 15000L) {
-                return
-            }
-            lastNotifSignature = sig
-            lastNotifPostMs = nowMs
-
-            val launchIntent = Intent(this@MainActivity, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
-            val contentPending = PendingIntent.getActivity(
-                this@MainActivity,
-                1001,
-                launchIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            val togglePending = PendingIntent.getBroadcast(
-                this@MainActivity,
-                1002,
-                Intent(ACTION_TIMER_TOGGLE).setPackage(packageName),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            val resetPending = PendingIntent.getBroadcast(
-                this@MainActivity,
-                1003,
-                Intent(ACTION_TIMER_RESET).setPackage(packageName),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            val finishPending = PendingIntent.getBroadcast(
-                this@MainActivity,
-                1004,
-                Intent(ACTION_TIMER_FINISH).setPackage(packageName),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            val accentColor = Color.parseColor("#9A141A")
-            val stateLabel = if (isRunning) "Active" else "Paused"
-            val pctInt = progressPct.toInt().coerceIn(0, 100)
-            val headline = paperTitle.ifBlank { "CA Tracker Focus" }
-            val modeSummary = "$modeLabel · $stateLabel"
-            val bodyLine = if (subtitle.isBlank()) {
-                if (isCountdown) "$pctInt% complete" else "Elapsed study session"
-            } else {
-                subtitle
-            }
-
-            // IMPORTANT for Android 16+ (Pixel 8a) Live Updates promotion:
-            // 1. Must NOT set setColorized(true) — colorized notifications are disqualified from promotion.
-            // 2. Must be ongoing + CATEGORY_PROGRESS / CATEGORY_STOPWATCH + IMPORTANCE_DEFAULT.
-            // 3. Uses native chronometer (descending for Deep Flow, ascending for Stopwatch) so the status-bar pill ticks live!
-            val builder = Notification.Builder(this@MainActivity, STUDY_CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_stat_ca)
-                .setContentTitle(headline)
-                .setContentText(if (isRunning) bodyLine else "$clockText · $bodyLine")
-                .setSubText(modeSummary)
-                .setColor(accentColor)
-                .setColorized(false)
-                .setCategory(Notification.CATEGORY_PROGRESS)
-                .setOngoing(isRunning)
-                .setOnlyAlertOnce(true)
-                .setVisibility(Notification.VISIBILITY_PUBLIC)
-                .setContentIntent(contentPending)
-                .setStyle(
-                    Notification.BigTextStyle()
-                        .setBigContentTitle(headline)
-                        .bigText(
-                            if (isCountdown) {
-                                "$bodyLine\n$pctInt% of $modeLabel completed"
-                            } else {
-                                "$bodyLine\nOpen-ended stopwatch running"
-                            }
-                        )
-                        .setSummaryText(modeSummary)
-                )
-                .addAction(
-                    Notification.Action.Builder(
-                        null,
-                        if (isRunning) "Pause" else "Resume",
-                        togglePending
-                    ).build()
-                )
-                .addAction(Notification.Action.Builder(null, "Reset", resetPending).build())
-                .addAction(Notification.Action.Builder(null, "Finish", finishPending).build())
-
-            if (isRunning) {
-                builder.setShowWhen(true)
-                builder.setUsesChronometer(true)
-                if (isCountdown && targetEndEpochMs > 0L) {
-                    builder.setChronometerCountDown(true)
-                    builder.setWhen(targetEndEpochMs)
-                } else {
-                    builder.setChronometerCountDown(false)
-                    builder.setWhen(if (startedEpochMs > 0L) startedEpochMs else System.currentTimeMillis())
-                }
-            } else {
-                builder.setShowWhen(false)
-                builder.setUsesChronometer(false)
-            }
-
-            if (isCountdown) {
-                builder.setProgress(100, pctInt, false)
-            } else {
-                builder.setProgress(0, 0, false)
-            }
-
-            // Promote to Android 16+ Live Update status-bar chip via both extras and reflection.
-            // Keep chronometer live while running (don't overwrite with frozen shortCriticalText).
-            builder.addExtras(
-                Bundle().apply {
-                    putBoolean("android.requestPromotedOngoing", isRunning)
-                }
-            )
-            try {
-                builder.javaClass.getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
-                    .invoke(builder, isRunning)
-                if (!isRunning) {
-                    builder.javaClass.getMethod("setShortCriticalText", CharSequence::class.java)
-                        .invoke(builder, clockText)
-                }
-            } catch (_: Exception) {
-                // Gracefully skipped on Android 15 and below
-            }
-
-            val notification = builder.build()
-            if (isRunning) {
-                notification.flags = notification.flags or Notification.FLAG_ONGOING_EVENT
-            }
-            manager.notify(STUDY_NOTIFICATION_ID, notification)
-        }
-
-        @JavascriptInterface
-        fun cancelStudyNotification() {
-            lastNotifSignature = ""
-            val manager = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            manager.cancel(STUDY_NOTIFICATION_ID)
         }
 
         @JavascriptInterface
@@ -897,7 +517,6 @@ class MainActivity : AppCompatActivity() {
             val slug = OFFICIAL_REPO_SLUG
 
             updateExecutor.execute {
-                // Helper to GET over HTTPS following redirects (zero WebView CORS restrictions)
                 fun httpGetText(urlStr: String, accept: String): Pair<Int, String> {
                     var current = urlStr
                     var hops = 0
@@ -933,7 +552,6 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 try {
-                    // 1. Try direct rate-limit-free version.json
                     val metaUrl = "https://github.com/$slug/releases/latest/download/version.json?ts=${System.currentTimeMillis()}"
                     val (metaCode, metaBody) = httpGetText(metaUrl, "application/json")
                     if (metaCode in 200..299 && metaBody.isNotBlank()) {
@@ -961,7 +579,6 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    // 2. Fallback to GitHub Releases REST API
                     val apiUrl = "https://api.github.com/repos/$slug/releases/latest"
                     val (apiCode, apiBody) = httpGetText(apiUrl, "application/vnd.github+json")
                     if (apiCode == 404) {
@@ -1049,10 +666,5 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val OFFICIAL_REPO_SLUG = "mustarikul/ca-tracker"
-        private const val STUDY_CHANNEL_ID = "ca_tracker_live_focus_v3"
-        private const val STUDY_NOTIFICATION_ID = 4201
-        private const val ACTION_TIMER_TOGGLE = "com.catracker.app.ACTION_TIMER_TOGGLE"
-        private const val ACTION_TIMER_RESET = "com.catracker.app.ACTION_TIMER_RESET"
-        private const val ACTION_TIMER_FINISH = "com.catracker.app.ACTION_TIMER_FINISH"
     }
 }
