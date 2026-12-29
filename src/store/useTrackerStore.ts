@@ -224,7 +224,7 @@ export function createInitialSeedState(): TrackerState {
     hapticsEnabled: true,
     iconShape: 'cookie',
     releaseConfig: {
-      repoUrl: '',
+      repoUrl: 'mustarikul/ca-tracker',
       signingSecrets: [],
       currentVersion: '1.0.0',
       autoBackupEnabled: true,
@@ -338,7 +338,11 @@ export function migrateState(raw: unknown): TrackerState {
     colorPalette: candidate.colorPalette === 'system' ? 'system' : 'ca',
     hapticsEnabled: true, // Always enabled by default — cannot be disabled
     iconShape: 'cookie',
-    releaseConfig: {...base.releaseConfig, ...(candidate.releaseConfig || {})},
+    releaseConfig: {
+      ...base.releaseConfig,
+      ...(candidate.releaseConfig || {}),
+      repoUrl: 'mustarikul/ca-tracker',
+    },
     verificationChecklist: {stepsDone: []},
     updatedAt: new Date().toISOString(),
   };

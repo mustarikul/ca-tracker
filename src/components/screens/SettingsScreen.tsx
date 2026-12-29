@@ -60,21 +60,6 @@ interface RemoteReleaseInfo {
   releaseNotes?: string;
 }
 
-function normalizeGitHubRepo(input: string): string {
-  const cleaned = input
-    .trim()
-    .replace(/^https?:\/\/(www\.)?github\.com\//i, '')
-    .replace(/\.git$/i, '')
-    .replace(/\/+$/, '');
-  const parts = cleaned.split('/').filter(Boolean);
-  if (parts.length >= 2) {
-    const owner = parts[0].replace(/[^a-zA-Z0-9._-]/g, '');
-    const repo = parts[1].replace(/[^a-zA-Z0-9._-]/g, '');
-    if (owner && repo) return `${owner}/${repo}`;
-  }
-  return '';
-}
-
 function compareSemver(a: string, b: string): number {
   const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
   const pb = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -87,6 +72,7 @@ function compareSemver(a: string, b: string): number {
   return 0;
 }
 
+const OFFICIAL_REPO_SLUG = 'mustarikul/ca-tracker';
 const FEEDBACK_EMAIL = 'mustarikulislam@gmail.com';
 
 export function SettingsScreen({
@@ -115,8 +101,6 @@ export function SettingsScreen({
   const nativeVersionCode =
     (isNativeAndroid && Number(window.CATrackerBridge?.getAppVersionCode?.())) || 0;
 
-  const [repoSheetOpen, setRepoSheetOpen] = useState(false);
-  const [repoDraft, setRepoDraft] = useState(state.releaseConfig.repoUrl || '');
   const [updateState, setUpdateState] = useState<
     | 'idle'
     | 'checking'
@@ -264,14 +248,6 @@ export function SettingsScreen({
 
   const handleCheckUpdates = async () => {
     triggerHaptic('tap', 10);
-    const repoSlug = normalizeGitHubRepo(state.releaseConfig.repoUrl || '');
-    if (!repoSlug) {
-      setRepoDraft(state.releaseConfig.repoUrl || '');
-      setRepoSheetOpen(true);
-      setUpdateState('idle');
-      setUpdateMessage('Add your GitHub repository (owner/repo) to check releases.');
-      return;
-    }
 
     setUpdateState('checking');
     setUpdateMessage(null);
@@ -280,18 +256,21 @@ export function SettingsScreen({
 
     // Native Android path: runs HTTP directly in Kotlin (no WebView CORS issues, checks version.json + REST API fallback)
     if (isNativeAndroid && window.CATrackerBridge?.fetchReleaseMetadata) {
-      window.CATrackerBridge.fetchReleaseMetadata(repoSlug);
+      window.CATrackerBridge.fetchReleaseMetadata(OFFICIAL_REPO_SLUG);
       return;
     }
 
     // Browser preview path: use GitHub Releases REST API (CORS enabled)
     try {
-      const apiRes = await fetch(`https://api.github.com/repos/${repoSlug}/releases/latest`, {
-        headers: {Accept: 'application/vnd.github+json'},
-        cache: 'no-store',
-      });
+      const apiRes = await fetch(
+        `https://api.github.com/repos/${OFFICIAL_REPO_SLUG}/releases/latest`,
+        {
+          headers: {Accept: 'application/vnd.github+json'},
+          cache: 'no-store',
+        }
+      );
       if (apiRes.status === 404) {
-        throw new Error(`No published GitHub release found for ${repoSlug} yet.`);
+        throw new Error(`No published GitHub release found for ${OFFICIAL_REPO_SLUG} yet.`);
       }
       if (!apiRes.ok) {
         throw new Error(`Could not reach GitHub Releases (HTTP ${apiRes.status}).`);
@@ -406,7 +385,6 @@ export function SettingsScreen({
   const displayMeta = [state.articleship.firmName?.trim(), state.articleship.icabRegNo?.trim()]
     .filter(Boolean)
     .join(' · ');
-  const configuredRepo = normalizeGitHubRepo(state.releaseConfig.repoUrl || '');
   const visibleSessions = sessionManagerExpanded
     ? state.pastPaperSessions
     : state.pastPaperSessions.slice(0, 5);
@@ -707,26 +685,23 @@ export function SettingsScreen({
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic('tap', 8);
-            setRepoDraft(state.releaseConfig.repoUrl || '');
-            setRepoSheetOpen(true);
-          }}
-          className="w-full px-3.5 py-2.5 rounded-[18px] flex items-center justify-between gap-2 text-left press-scale"
+        <div
+          className="w-full px-3.5 py-2.5 rounded-[18px] flex items-center justify-between gap-2 text-left"
           style={{backgroundColor: 'var(--m3-surface-container-high)'}}
         >
           <div className="min-w-0">
             <div className="text-[10.5px] font-semibold" style={{color: 'var(--m3-on-surface-variant)'}}>
-              Release repository
+              Official release source
             </div>
             <div className="text-[12.5px] font-semibold truncate">
-              {configuredRepo || 'Tap to set owner/repo'}
+              github.com/{OFFICIAL_REPO_SLUG}
             </div>
           </div>
-          <Pencil className="w-3.5 h-3.5 opacity-60 shrink-0" />
-        </button>
+          <ShieldCheck
+            className="w-4 h-4 shrink-0"
+            style={{color: 'var(--m3-primary)'}}
+          />
+        </div>
 
         {updateState === 'checking' && (
           <ContainedLoader size="sm" label="Checking GitHub Releases..." />
@@ -1136,54 +1111,6 @@ export function SettingsScreen({
               }}
             />
           </div>
-        </div>
-      </PhoneBottomSheet>
-
-      {/* GitHub Repository Config Sheet */}
-      <PhoneBottomSheet
-        open={repoSheetOpen}
-        onClose={() => setRepoSheetOpen(false)}
-        title="Release repository"
-        subtitle="GitHub repo hosting your signed APK & version.json"
-        footer={
-          <>
-            <button
-              type="button"
-              onClick={() => setRepoSheetOpen(false)}
-              className="px-4 py-2 text-sm font-medium rounded-full"
-              style={{color: 'var(--m3-primary)'}}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const normalized = normalizeGitHubRepo(repoDraft);
-                onUpdateReleaseConfig({repoUrl: normalized});
-                setRepoSheetOpen(false);
-                triggerHaptic('confirm', 10);
-              }}
-              className="px-5 py-2 text-sm font-bold rounded-full press-scale"
-              style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
-            >
-              Save
-            </button>
-          </>
-        }
-      >
-        <div className="space-y-2.5 py-1">
-          <input
-            type="text"
-            value={repoDraft}
-            onChange={(e) => setRepoDraft(e.target.value)}
-            placeholder="owner/repo (e.g., username/ca-tracker)"
-            className="w-full h-11 px-4 rounded-[18px] text-[13px] outline-none"
-            style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
-          />
-          <p className="text-[11.5px] leading-relaxed" style={{color: 'var(--m3-on-surface-variant)'}}>
-            Checks <span className="font-semibold">releases/latest/download/version.json</span> over
-            HTTPS, downloads the signed APK directly, and launches Android&apos;s package installer.
-          </p>
         </div>
       </PhoneBottomSheet>
 

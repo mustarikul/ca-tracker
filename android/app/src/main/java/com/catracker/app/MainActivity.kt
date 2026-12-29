@@ -736,17 +736,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun fetchReleaseMetadata(repoSlug: String) {
-            val slug = repoSlug.trim()
-            if (!Regex("^[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+$").matches(slug)) {
-                emitUpdateEvent(
-                    "catracker-update-check-result",
-                    JSONObject()
-                        .put("ok", false)
-                        .put("error", "Invalid GitHub repository format. Use owner/repo.")
-                )
-                return
-            }
+        fun fetchReleaseMetadata(@Suppress("UNUSED_PARAMETER") repoSlug: String) {
+            val slug = OFFICIAL_REPO_SLUG
 
             updateExecutor.execute {
                 // Helper to GET over HTTPS following redirects (zero WebView CORS restrictions)
@@ -1001,6 +992,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val OFFICIAL_REPO_SLUG = "mustarikul/ca-tracker"
         private const val STUDY_CHANNEL_ID = "ca_tracker_live_focus_v2"
         private const val STUDY_NOTIFICATION_ID = 4201
         private const val ACTION_TIMER_TOGGLE = "com.catracker.app.ACTION_TIMER_TOGGLE"
