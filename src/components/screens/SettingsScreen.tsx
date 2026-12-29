@@ -3,11 +3,14 @@ import {
   AlertCircle,
   ArrowDown,
   ArrowUp,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
   ExternalLink,
   KeyRound,
   ListOrdered,
+  Mail,
   Moon,
   Pencil,
   Plus,
@@ -46,7 +49,6 @@ interface SettingsScreenProps {
   onDeleteSessionLabel: (label: string) => void;
   onExport: () => void;
   onImport: (text: string) => {ok: boolean; message: string};
-  onReopenSetup: () => void;
   onResetAll: () => void;
 }
 
@@ -73,6 +75,20 @@ function normalizeGitHubRepo(input: string): string {
   return '';
 }
 
+function compareSemver(a: string, b: string): number {
+  const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i++) {
+    const da = pa[i] ?? 0;
+    const db = pb[i] ?? 0;
+    if (da !== db) return da > db ? 1 : -1;
+  }
+  return 0;
+}
+
+const FEEDBACK_EMAIL = 'mustarikulislam@gmail.com';
+
 export function SettingsScreen({
   state,
   onUpdatePersonalInfo,
@@ -85,7 +101,6 @@ export function SettingsScreen({
   onDeleteSessionLabel,
   onExport,
   onImport,
-  onReopenSetup,
   onResetAll,
 }: SettingsScreenProps) {
   const fileRef = useRef<HTMLInputElement>(null);
@@ -131,8 +146,9 @@ export function SettingsScreen({
   const [renameError, setRenameError] = useState<string | null>(null);
   const [sessionToDelete, setSessionToDelete] = useState<string | null>(null);
 
-  // Reset confirmation dialog
+  // Reset confirmation dialog (5-second safety countdown)
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [emailCopied, setEmailCopied] = useState(false);
 
   // Listen for native Android backup save confirmation
   useEffect(() => {
@@ -149,8 +165,44 @@ export function SettingsScreen({
     return () => window.removeEventListener('catracker-backup-saved', onSaved);
   }, []);
 
-  // Listen for native Android APK update progress / permission / installer events
+  // Listen for native Android APK update check / progress / permission / installer events
   useEffect(() => {
+    const evaluateRelease = (data: RemoteReleaseInfo) => {
+      setRemoteRelease(data);
+      onUpdateReleaseConfig({lastCheckedAt: new Date().toLocaleTimeString()});
+      const isNewer =
+        nativeVersionCode > 0 && data.versionCode > 0
+          ? data.versionCode > nativeVersionCode
+          : compareSemver(data.version, nativeVersionName) > 0;
+
+      if (isNewer && data.apkUrl) {
+        setUpdateState('available');
+        triggerHaptic('confirm', 14);
+      } else {
+        setUpdateState('upToDate');
+        setUpdateMessage(`You are on the latest version (v${nativeVersionName}).`);
+      }
+    };
+
+    const onCheckResult = (ev: Event) => {
+      const detail = (ev as CustomEvent<
+        RemoteReleaseInfo & {ok?: boolean; error?: string}
+      >).detail;
+      if (!detail?.ok || !detail.version || !detail.apkUrl) {
+        setUpdateState('error');
+        setUpdateMessage(detail?.error || 'Could not check GitHub Releases right now.');
+        triggerHaptic('reject', 18);
+        return;
+      }
+      evaluateRelease({
+        version: detail.version,
+        versionCode: Number(detail.versionCode) || 0,
+        apkAsset: detail.apkAsset,
+        apkUrl: detail.apkUrl,
+        releaseNotes: detail.releaseNotes,
+      });
+    };
+
     const onProgress = (ev: Event) => {
       const detail = (ev as CustomEvent<{percent?: number}>).detail;
       if (typeof detail?.percent === 'number' && detail.percent >= 0) {
@@ -176,17 +228,19 @@ export function SettingsScreen({
       triggerHaptic('reject', 20);
     };
 
+    window.addEventListener('catracker-update-check-result', onCheckResult);
     window.addEventListener('catracker-update-progress', onProgress);
     window.addEventListener('catracker-update-permission-needed', onPermissionNeeded);
     window.addEventListener('catracker-update-ready', onReady);
     window.addEventListener('catracker-update-error', onError);
     return () => {
+      window.removeEventListener('catracker-update-check-result', onCheckResult);
       window.removeEventListener('catracker-update-progress', onProgress);
       window.removeEventListener('catracker-update-permission-needed', onPermissionNeeded);
       window.removeEventListener('catracker-update-ready', onReady);
       window.removeEventListener('catracker-update-error', onError);
     };
-  }, []);
+  }, [nativeVersionCode, nativeVersionName, onUpdateReleaseConfig]);
 
   const openProfileEditor = () => {
     triggerHaptic('tap', 8);
@@ -224,33 +278,47 @@ export function SettingsScreen({
     setRemoteRelease(null);
     setDownloadPct(0);
 
-    try {
-      const url = `https://github.com/${repoSlug}/releases/latest/download/version.json?ts=${Date.now()}`;
-      const res = await fetch(url, {cache: 'no-store'});
-      if (!res.ok) {
-        throw new Error(`Release metadata unavailable (HTTP ${res.status}).`);
-      }
-      const data = (await res.json()) as RemoteReleaseInfo;
-      if (!data?.version || typeof data.versionCode !== 'number') {
-        throw new Error('Release metadata file is invalid.');
-      }
-      const apkUrl =
-        data.apkUrl && data.apkUrl.startsWith('https://')
-          ? data.apkUrl
-          : data.apkAsset
-          ? `https://github.com/${repoSlug}/releases/latest/download/${encodeURIComponent(data.apkAsset)}`
-          : '';
+    // Native Android path: runs HTTP directly in Kotlin (no WebView CORS issues, checks version.json + REST API fallback)
+    if (isNativeAndroid && window.CATrackerBridge?.fetchReleaseMetadata) {
+      window.CATrackerBridge.fetchReleaseMetadata(repoSlug);
+      return;
+    }
 
-      const resolved: RemoteReleaseInfo = {...data, apkUrl};
+    // Browser preview path: use GitHub Releases REST API (CORS enabled)
+    try {
+      const apiRes = await fetch(`https://api.github.com/repos/${repoSlug}/releases/latest`, {
+        headers: {Accept: 'application/vnd.github+json'},
+        cache: 'no-store',
+      });
+      if (apiRes.status === 404) {
+        throw new Error(`No published GitHub release found for ${repoSlug} yet.`);
+      }
+      if (!apiRes.ok) {
+        throw new Error(`Could not reach GitHub Releases (HTTP ${apiRes.status}).`);
+      }
+      const rel = (await apiRes.json()) as {
+        tag_name?: string;
+        body?: string;
+        assets?: {name?: string; browser_download_url?: string}[];
+      };
+      const tag = (rel.tag_name || '').replace(/^v/i, '').trim();
+      const apkAsset = rel.assets?.find((a) => a.name?.toLowerCase().endsWith('.apk'));
+      const apkUrl = apkAsset?.browser_download_url || '';
+      if (!tag || !apkUrl) {
+        throw new Error('Latest release does not contain an APK asset.');
+      }
+
+      const resolved: RemoteReleaseInfo = {
+        version: tag,
+        versionCode: 0,
+        apkAsset: apkAsset?.name,
+        apkUrl,
+        releaseNotes: rel.body || '',
+      };
       setRemoteRelease(resolved);
       onUpdateReleaseConfig({lastCheckedAt: new Date().toLocaleTimeString()});
 
-      const isNewer =
-        nativeVersionCode > 0
-          ? data.versionCode > nativeVersionCode
-          : data.version !== nativeVersionName;
-
-      if (isNewer && apkUrl) {
+      if (compareSemver(resolved.version, nativeVersionName) > 0) {
         setUpdateState('available');
         triggerHaptic('confirm', 14);
       } else {
@@ -867,31 +935,93 @@ export function SettingsScreen({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 pt-1">
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('tap', 8);
-              onReopenSetup();
-            }}
-            className="text-[12px] font-semibold flex items-center gap-1.5 press-scale"
-            style={{color: 'var(--m3-primary)'}}
-          >
-            <Smartphone className="w-3.5 h-3.5" />
-            Re-run first-time setup
-          </button>
+        {/* Single Reset Data & Restart Setup button (5-second safety timer in dialog) */}
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic('longPress', 14);
+            setConfirmResetOpen(true);
+          }}
+          className="w-full h-11 rounded-[18px] text-[12.5px] font-bold flex items-center justify-center gap-2 press-scale"
+          style={{
+            backgroundColor: 'var(--m3-error-container)',
+            color: 'var(--m3-on-error-container)',
+          }}
+        >
+          <ShieldAlert className="w-4 h-4" />
+          Reset data &amp; restart setup
+        </button>
+      </section>
 
+      {/* Send Feedback Card (Material 3 Expressive pre-filled mailto) */}
+      <section
+        className="rounded-[26px] p-4 space-y-3"
+        style={{
+          backgroundColor: 'var(--m3-surface-container-low)',
+        }}
+      >
+        <div className="flex items-start gap-3">
+          <div
+            className="w-11 h-11 rounded-[18px] flex items-center justify-center shrink-0"
+            style={{
+              backgroundColor: 'var(--m3-primary-container)',
+              color: 'var(--m3-on-primary-container)',
+            }}
+          >
+            <Mail className="w-5 h-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[14px] font-bold font-display">Send feedback</div>
+            <p className="text-[11.5px] leading-snug mt-0.5" style={{color: 'var(--m3-on-surface-variant)'}}>
+              Share bugs, design ideas, or feature requests with pre-filled app details.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <a
+            href={`mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent(
+              `CA Tracker Feedback — v${nativeVersionName}`
+            )}&body=${encodeURIComponent(
+              `Hi Mustarikul,\n\n[Write your feedback, bug report, or idea here]\n\n---\nApp version: v${nativeVersionName}${
+                nativeVersionCode > 0 ? ` (${nativeVersionCode})` : ''
+              }\nPlatform: ${isNativeAndroid ? 'Android APK' : 'Web Preview'}\nTheme: ${
+                state.themeMode
+              } · ${state.colorPalette}`
+            )}`}
+            onClick={() => triggerHaptic('confirm', 12)}
+            className="flex-1 h-11 rounded-full text-[12.5px] font-bold flex items-center justify-center gap-2 press-scale"
+            style={{
+              backgroundColor: 'var(--m3-primary)',
+              color: 'var(--m3-on-primary)',
+            }}
+          >
+            <Mail className="w-4 h-4" />
+            Email feedback
+          </a>
           <button
             type="button"
             onClick={() => {
-              triggerHaptic('tap', 8);
-              setConfirmResetOpen(true);
+              if (navigator.clipboard?.writeText) {
+                navigator.clipboard.writeText(FEEDBACK_EMAIL).catch(() => {});
+              }
+              triggerHaptic('confirm', 10);
+              setEmailCopied(true);
+              setTimeout(() => setEmailCopied(false), 1800);
             }}
-            className="text-[12px] font-semibold flex items-center gap-1 opacity-85 hover:opacity-100 press-scale"
-            style={{color: 'var(--m3-error)'}}
+            aria-label="Copy feedback email address"
+            className="h-11 px-4 rounded-full text-[12px] font-bold flex items-center gap-1.5 shrink-0 press-scale"
+            style={{
+              backgroundColor: emailCopied
+                ? 'var(--m3-success-container)'
+                : 'var(--m3-surface-container-high)',
+              color: emailCopied
+                ? 'var(--m3-on-success-container)'
+                : 'var(--m3-on-surface)',
+            }}
           >
-            <ShieldAlert className="w-3.5 h-3.5" />
-            Reset data
+            {emailCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            {emailCopied ? 'Copied' : 'Copy'}
           </button>
         </div>
       </section>
@@ -1129,15 +1259,18 @@ export function SettingsScreen({
         cancelLabel="Keep"
       />
 
-      {/* Reset Confirmation Dialog */}
+      {/* Reset Confirmation Dialog with 5-Second Precaution Timer */}
       <M3ConfirmDialog
         open={confirmResetOpen}
         onClose={() => setConfirmResetOpen(false)}
         onConfirm={onResetAll}
         icon={<ShieldAlert className="w-6 h-6" />}
-        title="Reset all data?"
-        message="This clears your profile, passed papers, study logs, and session records from this device. Export a JSON backup first if you want to keep a copy."
-        confirmLabel="Reset everything"
+        title="Reset all data & restart setup?"
+        message="This permanently wipes your profile, articleship dates, passed papers, exam sessions, study logs, and future improvement notes from this device, then launches first-time setup."
+        warningNote="Export a JSON backup first. This action cannot be undone once confirmed."
+        confirmLabel="Erase & restart"
+        cancelLabel="Keep data"
+        countdownSeconds={5}
       />
     </div>
   );

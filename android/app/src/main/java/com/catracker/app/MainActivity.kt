@@ -2,10 +2,14 @@ package com.catracker.app
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
@@ -31,7 +35,6 @@ import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
@@ -56,6 +59,19 @@ class MainActivity : AppCompatActivity() {
     private val updateExecutor = Executors.newSingleThreadExecutor()
     private var insetTopDp: Int = 0
     private var insetBottomDp: Int = 0
+    private var timerActionReceiverRegistered = false
+
+    private val timerActionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = when (intent?.action) {
+                ACTION_TIMER_TOGGLE -> "toggle"
+                ACTION_TIMER_RESET -> "reset"
+                ACTION_TIMER_FINISH -> "finish"
+                else -> return
+            }
+            emitUpdateEvent("catracker-timer-action", JSONObject().put("action", action))
+        }
+    }
 
     private val notifPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -107,6 +123,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         ensureNotificationChannel()
+        registerTimerReceiver()
 
         val isSystemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -248,8 +265,32 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (timerActionReceiverRegistered) {
+            try {
+                unregisterReceiver(timerActionReceiver)
+            } catch (_: Exception) {
+                // ignore
+            }
+            timerActionReceiverRegistered = false
+        }
         updateExecutor.shutdownNow()
         super.onDestroy()
+    }
+
+    private fun registerTimerReceiver() {
+        if (timerActionReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(ACTION_TIMER_TOGGLE)
+            addAction(ACTION_TIMER_RESET)
+            addAction(ACTION_TIMER_FINISH)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(timerActionReceiver, filter, RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(timerActionReceiver, filter)
+        }
+        timerActionReceiverRegistered = true
     }
 
     private fun canRequestApkInstall(): Boolean {
@@ -298,12 +339,14 @@ class MainActivity : AppCompatActivity() {
         val manager = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return
         val channel = NotificationChannel(
             STUDY_CHANNEL_ID,
-            "Study focus timer",
-            NotificationManager.IMPORTANCE_LOW
+            "Live study timer",
+            NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "Shows your active CA Tracker focus session on the lock screen and shade."
+            description = "Promoted live progress updates for your active CA Tracker focus session."
             setShowBadge(false)
+            setSound(null, null)
             enableVibration(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         manager.createNotificationChannel(channel)
     }
@@ -490,29 +533,136 @@ class MainActivity : AppCompatActivity() {
             clockText: String,
             isRunning: Boolean
         ) {
+            updateLiveStudyNotification(
+                title,
+                body,
+                "Focus",
+                clockText,
+                0f,
+                isRunning,
+                false,
+                0L,
+                System.currentTimeMillis()
+            )
+        }
+
+        @JavascriptInterface
+        fun updateLiveStudyNotification(
+            paperTitle: String,
+            subtitle: String,
+            modeLabel: String,
+            clockText: String,
+            progressPct: Float,
+            isRunning: Boolean,
+            isCountdown: Boolean,
+            targetEndEpochMs: Long,
+            startedEpochMs: Long
+        ) {
             if (!hasNotifPermission()) return
             val manager = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return
             val launchIntent = Intent(this@MainActivity, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
-            val pending = PendingIntent.getActivity(
+            val contentPending = PendingIntent.getActivity(
                 this@MainActivity,
                 1001,
                 launchIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val statusLine = if (isRunning) "Focusing · $clockText" else "Paused · $clockText"
-            val notif = NotificationCompat.Builder(this@MainActivity, STUDY_CHANNEL_ID)
+
+            val togglePending = PendingIntent.getBroadcast(
+                this@MainActivity,
+                1002,
+                Intent(ACTION_TIMER_TOGGLE).setPackage(packageName),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val resetPending = PendingIntent.getBroadcast(
+                this@MainActivity,
+                1003,
+                Intent(ACTION_TIMER_RESET).setPackage(packageName),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val finishPending = PendingIntent.getBroadcast(
+                this@MainActivity,
+                1004,
+                Intent(ACTION_TIMER_FINISH).setPackage(packageName),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val accentColor = Color.parseColor("#9A141A")
+            val stateLabel = if (isRunning) "Focusing" else "Paused"
+            val pctInt = progressPct.toInt().coerceIn(0, 100)
+            val headline = "${paperTitle.ifBlank { "CA Tracker Focus" }}"
+            val expandedText = buildString {
+                append("$stateLabel · $clockText")
+                if (subtitle.isNotBlank()) append(" — $subtitle")
+                if (isCountdown && pctInt > 0) append("\n$pctInt% of $modeLabel completed")
+            }
+
+            val builder = Notification.Builder(this@MainActivity, STUDY_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_launcher_monochrome)
-                .setContentTitle(title.ifBlank { "CA Tracker Focus" })
-                .setContentText(if (body.isBlank()) statusLine else "$statusLine · $body")
+                .setContentTitle(headline)
+                .setContentText(if (subtitle.isBlank()) "$stateLabel · $clockText" else "$clockText · $subtitle")
+                .setSubText("$modeLabel · $stateLabel")
+                .setColor(accentColor)
+                .setColorized(isRunning)
+                .setCategory(Notification.CATEGORY_STOPWATCH)
                 .setOngoing(isRunning)
                 .setOnlyAlertOnce(true)
-                .setSilent(true)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setContentIntent(pending)
-                .build()
-            manager.notify(STUDY_NOTIFICATION_ID, notif)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setContentIntent(contentPending)
+                .setStyle(
+                    Notification.BigTextStyle()
+                        .setBigContentTitle(headline)
+                        .bigText(expandedText)
+                        .setSummaryText("$modeLabel · $stateLabel")
+                )
+                .addAction(
+                    Notification.Action.Builder(
+                        null,
+                        if (isRunning) "Pause" else "Resume",
+                        togglePending
+                    ).build()
+                )
+                .addAction(
+                    Notification.Action.Builder(null, "Reset", resetPending).build()
+                )
+                .addAction(
+                    Notification.Action.Builder(null, "Finish", finishPending).build()
+                )
+
+            if (isRunning) {
+                builder.setShowWhen(true)
+                builder.setUsesChronometer(true)
+                if (isCountdown && targetEndEpochMs > 0L) {
+                    builder.setChronometerCountDown(true)
+                    builder.setWhen(targetEndEpochMs)
+                } else {
+                    builder.setChronometerCountDown(false)
+                    builder.setWhen(if (startedEpochMs > 0L) startedEpochMs else System.currentTimeMillis())
+                }
+            } else {
+                builder.setShowWhen(false)
+                builder.setUsesChronometer(false)
+            }
+
+            if (isCountdown) {
+                builder.setProgress(100, pctInt, false)
+            } else {
+                builder.setProgress(60, (progressPct * 0.6f).toInt().coerceIn(0, 60), false)
+            }
+
+            // Enable Android 16+ Live Update / Promoted Ongoing chip via safe reflection
+            try {
+                builder.javaClass.getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
+                    .invoke(builder, isRunning)
+                builder.javaClass.getMethod("setShortCriticalText", CharSequence::class.java)
+                    .invoke(builder, clockText)
+            } catch (_: Exception) {
+                // Gracefully skipped on Android 15 and below
+            }
+
+            manager.notify(STUDY_NOTIFICATION_ID, builder.build())
         }
 
         @JavascriptInterface
@@ -580,6 +730,153 @@ class MainActivity : AppCompatActivity() {
                     emitUpdateEvent(
                         "catracker-update-error",
                         JSONObject().put("message", "Unable to open install permission settings.")
+                    )
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun fetchReleaseMetadata(repoSlug: String) {
+            val slug = repoSlug.trim()
+            if (!Regex("^[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+$").matches(slug)) {
+                emitUpdateEvent(
+                    "catracker-update-check-result",
+                    JSONObject()
+                        .put("ok", false)
+                        .put("error", "Invalid GitHub repository format. Use owner/repo.")
+                )
+                return
+            }
+
+            updateExecutor.execute {
+                // Helper to GET over HTTPS following redirects (zero WebView CORS restrictions)
+                fun httpGetText(urlStr: String, accept: String): Pair<Int, String> {
+                    var current = urlStr
+                    var hops = 0
+                    while (hops < 6) {
+                        val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                            instanceFollowRedirects = true
+                            connectTimeout = 15000
+                            readTimeout = 20000
+                            setRequestProperty("Accept", accept)
+                            setRequestProperty("User-Agent", "CATracker-Android/${BuildConfig.VERSION_NAME}")
+                        }
+                        conn.connect()
+                        val code = conn.responseCode
+                        if (code in 300..399) {
+                            val loc = conn.getHeaderField("Location")
+                            conn.disconnect()
+                            if (loc.isNullOrBlank() || !loc.startsWith("https://")) {
+                                return Pair(code, "")
+                            }
+                            current = loc
+                            hops++
+                            continue
+                        }
+                        val body = if (code in 200..299) {
+                            conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                        } else {
+                            ""
+                        }
+                        conn.disconnect()
+                        return Pair(code, body)
+                    }
+                    return Pair(0, "")
+                }
+
+                try {
+                    // 1. Try direct rate-limit-free version.json
+                    val metaUrl = "https://github.com/$slug/releases/latest/download/version.json?ts=${System.currentTimeMillis()}"
+                    val (metaCode, metaBody) = httpGetText(metaUrl, "application/json")
+                    if (metaCode in 200..299 && metaBody.isNotBlank()) {
+                        val json = JSONObject(metaBody)
+                        val version = json.optString("version", "").trim()
+                        val versionCode = json.optInt("versionCode", 0)
+                        val apkAsset = json.optString("apkAsset", "").trim()
+                        val apkUrl = json.optString("apkUrl", "").trim().ifBlank {
+                            if (apkAsset.isNotBlank()) {
+                                "https://github.com/$slug/releases/latest/download/${Uri.encode(apkAsset)}"
+                            } else ""
+                        }
+                        if (version.isNotBlank() && apkUrl.startsWith("https://")) {
+                            emitUpdateEvent(
+                                "catracker-update-check-result",
+                                JSONObject()
+                                    .put("ok", true)
+                                    .put("version", version)
+                                    .put("versionCode", versionCode)
+                                    .put("apkAsset", apkAsset)
+                                    .put("apkUrl", apkUrl)
+                                    .put("releaseNotes", json.optString("releaseNotes", ""))
+                            )
+                            return@execute
+                        }
+                    }
+
+                    // 2. Fallback to GitHub Releases REST API
+                    val apiUrl = "https://api.github.com/repos/$slug/releases/latest"
+                    val (apiCode, apiBody) = httpGetText(apiUrl, "application/vnd.github+json")
+                    if (apiCode == 404) {
+                        emitUpdateEvent(
+                            "catracker-update-check-result",
+                            JSONObject()
+                                .put("ok", false)
+                                .put("error", "No published GitHub release found for $slug yet.")
+                        )
+                        return@execute
+                    }
+                    if (apiCode !in 200..299 || apiBody.isBlank()) {
+                        emitUpdateEvent(
+                            "catracker-update-check-result",
+                            JSONObject()
+                                .put("ok", false)
+                                .put("error", "Could not reach GitHub Releases (HTTP $apiCode).")
+                        )
+                        return@execute
+                    }
+
+                    val rel = JSONObject(apiBody)
+                    val tag = rel.optString("tag_name", "").removePrefix("v").trim()
+                    val notes = rel.optString("body", "").trim()
+                    val assets = rel.optJSONArray("assets")
+                    var foundApkUrl = ""
+                    var foundApkName = ""
+                    if (assets != null) {
+                        for (i in 0 until assets.length()) {
+                            val asset = assets.optJSONObject(i) ?: continue
+                            val name = asset.optString("name", "")
+                            if (name.endsWith(".apk", ignoreCase = true)) {
+                                foundApkName = name
+                                foundApkUrl = asset.optString("browser_download_url", "")
+                                break
+                            }
+                        }
+                    }
+                    if (tag.isBlank() || foundApkUrl.isBlank()) {
+                        emitUpdateEvent(
+                            "catracker-update-check-result",
+                            JSONObject()
+                                .put("ok", false)
+                                .put("error", "Latest release does not contain an APK asset.")
+                        )
+                        return@execute
+                    }
+                    emitUpdateEvent(
+                        "catracker-update-check-result",
+                        JSONObject()
+                            .put("ok", true)
+                            .put("version", tag)
+                            .put("versionCode", 0)
+                            .put("apkAsset", foundApkName)
+                            .put("apkUrl", foundApkUrl)
+                            .put("releaseNotes", notes)
+                    )
+                } catch (e: Exception) {
+                    emitUpdateEvent(
+                        "catracker-update-check-result",
+                        JSONObject()
+                            .put("ok", false)
+                            .put("error", e.message ?: "Failed to check GitHub Releases.")
                     )
                 }
             }
@@ -704,7 +1001,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val STUDY_CHANNEL_ID = "ca_tracker_focus_channel"
+        private const val STUDY_CHANNEL_ID = "ca_tracker_live_focus_v2"
         private const val STUDY_NOTIFICATION_ID = 4201
+        private const val ACTION_TIMER_TOGGLE = "com.catracker.app.ACTION_TIMER_TOGGLE"
+        private const val ACTION_TIMER_RESET = "com.catracker.app.ACTION_TIMER_RESET"
+        private const val ACTION_TIMER_FINISH = "com.catracker.app.ACTION_TIMER_FINISH"
     }
 }

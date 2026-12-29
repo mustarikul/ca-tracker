@@ -184,12 +184,12 @@ export function StudyScreen({
   const [draftDate, setDraftDate] = useState(todayISO());
   const [draftTime, setDraftTime] = useState('08:00');
   const [draftDuration, setDraftDuration] = useState(60);
-  const [draftPaperId, setDraftPaperId] = useState(state.focusTimer.paperId || 'prof-aa');
+  const [draftPaperId, setDraftPaperId] = useState(state.focusTimer.paperId || '');
   const [draftKind, setDraftKind] = useState<StudyEntryKind>('chapter');
   const [draftChapterNo, setDraftChapterNo] = useState<number>(1);
   const [draftPart, setDraftPart] = useState<ChapterPart>('contents');
   const [draftPastSession, setDraftPastSession] = useState(
-    state.pastPaperSessions[0] || 'November 2026'
+    state.pastPaperSessions[0] || ''
   );
   const [draftNote, setDraftNote] = useState('');
   const [logPicker, setLogPicker] = useState<LogPickerTarget>(null);
@@ -339,12 +339,14 @@ export function StudyScreen({
     }
   }, [elapsedMs, ft.mode]);
 
-  // Live notification sync inside Android APK
+  // Live Update notification sync inside Android APK
   const notificationsActive = state.studyNotificationsEnabled && (!isNativeAndroid || notifGranted);
   const clockSecKey = Math.floor(displayMs / 1000);
+  const modeLabel =
+    ft.mode === 'pomodoro' ? 'Pomodoro' : ft.mode === 'deepWork' ? 'Deep Flow' : 'Stopwatch';
   useEffect(() => {
     const bridge = window.CATrackerBridge;
-    if (!bridge?.showStudyNotification) return;
+    if (!bridge?.updateLiveStudyNotification && !bridge?.showStudyNotification) return;
     if (!notificationsActive) {
       bridge.cancelStudyNotification?.();
       return;
@@ -352,21 +354,68 @@ export function StudyScreen({
     if (activeFocusPaper && (modeClock.running || elapsedMs >= 1000)) {
       const objLabel =
         ft.objectives.length > 0
-          ? `${ft.objectives.length} objective${ft.objectives.length > 1 ? 's' : ''}`
+          ? `${ft.objectives.length} objective${ft.objectives.length > 1 ? 's' : ''} · ${ft.objectives
+              .slice(0, 2)
+              .map((o) => o.label)
+              .join(', ')}`
           : KIND_LABEL[ft.kind];
+      const isCountdown = ft.mode !== 'stopwatch';
+      const nowEpoch = Date.now();
+      const targetEndEpochMs = isCountdown ? nowEpoch + Math.max(0, targetMs - elapsedMs) : 0;
+      const startedEpochMs = modeClock.running && modeClock.startedAt
+        ? modeClock.startedAt - modeClock.accumulatedMs
+        : nowEpoch - elapsedMs;
       try {
-        bridge.showStudyNotification(
-          activeFocusPaper.name,
-          objLabel,
-          formatClock(displayMs),
-          modeClock.running
-        );
+        if (bridge.updateLiveStudyNotification) {
+          bridge.updateLiveStudyNotification(
+            activeFocusPaper.name,
+            objLabel,
+            modeLabel,
+            formatClock(displayMs),
+            focusProgress,
+            modeClock.running,
+            isCountdown,
+            targetEndEpochMs,
+            startedEpochMs
+          );
+        } else {
+          bridge.showStudyNotification?.(
+            activeFocusPaper.name,
+            objLabel,
+            formatClock(displayMs),
+            modeClock.running
+          );
+        }
       } catch {
         // ignore bridge failures
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modeClock.running, clockSecKey, ft.mode, ft.paperId, ft.kind, ft.objectives.length, notificationsActive, activeFocusPaper]);
+
+  // Listen for native Android notification action buttons (Pause/Resume, Reset, Finish)
+  useEffect(() => {
+    const onTimerAction = (ev: Event) => {
+      const detail = (ev as CustomEvent<{action?: string}>).detail;
+      const action = detail?.action;
+      if (action === 'toggle') {
+        triggerHaptic('confirm', 12);
+        onStartPause(ft.mode);
+      } else if (action === 'reset') {
+        triggerHaptic('tap', 10);
+        autoPromptedRef.current[ft.mode] = false;
+        onReset(ft.mode);
+      } else if (action === 'finish') {
+        triggerHaptic('confirm', 14);
+        if (modeClock.running) onStartPause(ft.mode);
+        setWrapCheckedIds([]);
+        setWrapNote(ft.note || '');
+        setWrapOpen(true);
+      }
+    };
+    window.addEventListener('catracker-timer-action', onTimerAction);
+    return () => window.removeEventListener('catracker-timer-action', onTimerAction);
+  }, [ft.mode, ft.note, modeClock.running, onStartPause, onReset]);
 
   // Toggle pill for live notifications (replaces old preview pill)
   const handleToggleNotifications = () => {
@@ -588,7 +637,7 @@ export function StudyScreen({
     setDraftKind(log.kind);
     setDraftChapterNo(log.chapterNo || 1);
     setDraftPart(log.chapterPart || 'contents');
-    setDraftPastSession(log.pastPaperSession || state.pastPaperSessions[0] || 'November 2026');
+    setDraftPastSession(log.pastPaperSession || state.pastPaperSessions[0] || '');
     setDraftNote(log.note || '');
     setLogSheetOpen(true);
   };
@@ -653,8 +702,6 @@ export function StudyScreen({
     (o) => o.kind === 'pastPaper' || o.kind === 'caseStudy'
   ).length;
   const extraObjCount = ft.objectives.filter((o) => o.kind === 'additional').length;
-  const modeLabel =
-    ft.mode === 'pomodoro' ? 'Pomodoro' : ft.mode === 'deepWork' ? 'Deep Flow' : 'Stopwatch';
 
   return (
     <div className="space-y-4 pb-28">
@@ -970,36 +1017,178 @@ export function StudyScreen({
               </button>
             </div>
 
-            {/* Notification Toggle Pill */}
-            <button
-              type="button"
-              onClick={handleToggleNotifications}
-              className="mt-4 h-8 px-3.5 rounded-full text-[11.5px] font-bold flex items-center gap-1.5 press-scale transition-all"
-              style={{
-                backgroundColor: notificationsActive
-                  ? modeClock.running
-                    ? 'var(--m3-surface-container-lowest)'
-                    : 'var(--m3-primary-container)'
-                  : modeClock.running
-                  ? 'color-mix(in srgb, var(--m3-surface-container-lowest) 55%, transparent)'
-                  : 'var(--m3-surface-container-highest)',
-                color: notificationsActive
-                  ? 'var(--m3-on-primary-container)'
-                  : 'var(--m3-on-surface-variant)',
-              }}
-            >
-              {notificationsActive ? (
-                <>
-                  <Bell className="w-3.5 h-3.5" />
-                  Notifications on
-                </>
-              ) : (
-                <>
-                  <BellOff className="w-3.5 h-3.5" />
-                  Notifications off
-                </>
+            {/* Expressive Live Update Notification Toggle & Card Preview */}
+            <div className="w-full mt-5 space-y-2.5 text-left">
+              <button
+                type="button"
+                onClick={handleToggleNotifications}
+                className="w-full h-11 px-4 rounded-full text-[12px] font-bold flex items-center justify-between gap-2 press-scale transition-all"
+                style={{
+                  backgroundColor: notificationsActive
+                    ? modeClock.running
+                      ? 'var(--m3-surface-container-lowest)'
+                      : 'var(--m3-primary-container)'
+                    : modeClock.running
+                    ? 'color-mix(in srgb, var(--m3-surface-container-lowest) 55%, transparent)'
+                    : 'var(--m3-surface-container-highest)',
+                  color: notificationsActive
+                    ? 'var(--m3-on-primary-container)'
+                    : 'var(--m3-on-surface-variant)',
+                }}
+              >
+                <span className="flex items-center gap-2">
+                  {notificationsActive ? (
+                    <Bell className="w-4 h-4" />
+                  ) : (
+                    <BellOff className="w-4 h-4" />
+                  )}
+                  <span>
+                    {notificationsActive ? 'Live update notification on' : 'Live update notification off'}
+                  </span>
+                </span>
+                <span
+                  className="w-9 h-5 rounded-full p-0.5 flex items-center transition-colors"
+                  style={{
+                    backgroundColor: notificationsActive
+                      ? 'var(--m3-primary)'
+                      : 'color-mix(in srgb, var(--m3-on-surface-variant) 30%, transparent)',
+                  }}
+                >
+                  <span
+                    className={`w-4 h-4 rounded-full transition-transform duration-200 ${
+                      notificationsActive ? 'translate-x-4' : 'translate-x-0'
+                    }`}
+                    style={{
+                      backgroundColor: notificationsActive
+                        ? 'var(--m3-on-primary)'
+                        : 'var(--m3-surface-container-lowest)',
+                    }}
+                  />
+                </span>
+              </button>
+
+              {notificationsActive && (
+                <div
+                  className="rounded-[24px] p-3.5 space-y-2.5 border transition-all"
+                  style={{
+                    backgroundColor: modeClock.running
+                      ? 'color-mix(in srgb, var(--m3-surface-container-lowest) 92%, transparent)'
+                      : 'var(--m3-surface-container)',
+                    borderColor: modeClock.running
+                      ? 'color-mix(in srgb, var(--m3-primary) 28%, transparent)'
+                      : 'var(--m3-outline-variant)',
+                    color: 'var(--m3-on-surface)',
+                  }}
+                >
+                  {/* Status-bar Live Update pill header */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-6 h-6 rounded-[9px] flex items-center justify-center text-[9.5px] font-extrabold font-display shrink-0"
+                        style={{
+                          backgroundColor: 'var(--m3-primary)',
+                          color: 'var(--m3-on-primary)',
+                        }}
+                      >
+                        CA
+                      </span>
+                      <span
+                        className="text-[10.5px] font-bold truncate"
+                        style={{color: 'var(--m3-on-surface-variant)'}}
+                      >
+                        {modeLabel} · {modeClock.running ? 'Live Update' : elapsedMs > 0 ? 'Paused' : 'Ready'}
+                      </span>
+                    </div>
+                    <span
+                      className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold font-display tabular-nums-expressive shrink-0"
+                      style={{
+                        backgroundColor: modeClock.running
+                          ? 'var(--m3-primary)'
+                          : 'var(--m3-surface-container-highest)',
+                        color: modeClock.running
+                          ? 'var(--m3-on-primary)'
+                          : 'var(--m3-on-surface)',
+                      }}
+                    >
+                      {formatClock(displayMs)}
+                    </span>
+                  </div>
+
+                  {/* Body text */}
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-bold truncate">{activeFocusPaper.name}</div>
+                    <div
+                      className="text-[11px] truncate"
+                      style={{color: 'var(--m3-on-surface-variant)'}}
+                    >
+                      {ft.objectives.length > 0
+                        ? `${ft.objectives.length} objective${ft.objectives.length > 1 ? 's' : ''} · ${ft.objectives
+                            .slice(0, 2)
+                            .map((o) => o.label)
+                            .join(', ')}`
+                        : KIND_LABEL[ft.kind]}
+                    </div>
+                  </div>
+
+                  {/* Progress strip */}
+                  <ExpressiveProgress
+                    value={focusProgress}
+                    height={5}
+                    tone={modeClock.running ? 'primary' : 'secondary'}
+                  />
+
+                  {/* Working quick action row matching Android notification actions */}
+                  <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => onStartPause(ft.mode)}
+                      className="h-8 rounded-full text-[11px] font-bold flex items-center justify-center gap-1 press-scale"
+                      style={{
+                        backgroundColor: modeClock.running
+                          ? 'var(--m3-tertiary-container)'
+                          : 'var(--m3-primary-container)',
+                        color: modeClock.running
+                          ? 'var(--m3-on-tertiary-container)'
+                          : 'var(--m3-on-primary-container)',
+                      }}
+                    >
+                      {modeClock.running ? (
+                        <>
+                          <Pause className="w-3 h-3 fill-current" /> Pause
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-3 h-3 fill-current" /> Resume
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResetTimer}
+                      className="h-8 rounded-full text-[11px] font-bold flex items-center justify-center gap-1 press-scale"
+                      style={{
+                        backgroundColor: 'var(--m3-surface-container-highest)',
+                        color: 'var(--m3-on-surface)',
+                      }}
+                    >
+                      <RotateCcw className="w-3 h-3" /> Reset
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleOpenWrapSheet}
+                      disabled={elapsedMs < 1000 && !modeClock.running}
+                      className="h-8 rounded-full text-[11px] font-bold flex items-center justify-center gap-1 press-scale disabled:opacity-40"
+                      style={{
+                        backgroundColor: 'var(--m3-secondary-container)',
+                        color: 'var(--m3-on-secondary-container)',
+                      }}
+                    >
+                      <Save className="w-3 h-3" /> Finish
+                    </button>
+                  </div>
+                </div>
               )}
-            </button>
+            </div>
           </div>
 
           {/* Paper-Connected Session Objectives Card */}

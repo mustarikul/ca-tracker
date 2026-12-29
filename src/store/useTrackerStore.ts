@@ -37,6 +37,17 @@ declare global {
         clockText: string,
         isRunning: boolean
       ) => void;
+      updateLiveStudyNotification?: (
+        paperTitle: string,
+        subtitle: string,
+        modeLabel: string,
+        clockText: string,
+        progressPct: number,
+        isRunning: boolean,
+        isCountdown: boolean,
+        targetEndEpochMs: number,
+        startedEpochMs: number
+      ) => void;
       cancelStudyNotification?: () => void;
       saveBackupFile?: (filename: string, jsonContent: string) => void;
       syncWidget?: (
@@ -53,6 +64,7 @@ declare global {
       getAppVersionCode?: () => number;
       canInstallApks?: () => boolean;
       openInstallPermissionSettings?: () => void;
+      fetchReleaseMetadata?: (repoSlug: string) => void;
       downloadAndInstallApk?: (apkUrl: string, versionName: string) => void;
     };
   }
@@ -155,8 +167,8 @@ export function createInitialSeedState(): TrackerState {
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     articleship: {
-      startDate: '2025-01-01',
-      endDate: '2027-12-31',
+      startDate: '',
+      endDate: '',
       confirmedComplete: false,
       fullName: '',
       icabRegNo: '',
@@ -175,7 +187,7 @@ export function createInitialSeedState(): TrackerState {
       targetMinutes: 25,
       startedAt: null,
       accumulatedMs: 0,
-      paperId: 'prof-aa',
+      paperId: '',
       kind: 'chapter',
       chapterNo: 1,
       chapterPart: 'contents',
@@ -978,7 +990,13 @@ export function useTrackerStore() {
   const updateExamSession = useCallback(
     (
       sessionId: string,
-      patch: {name?: string; startDate?: string; isUpcoming?: boolean}
+      patch: {
+        name?: string;
+        startDate?: string;
+        endDate?: string;
+        previousEndDate?: string;
+        isUpcoming?: boolean;
+      }
     ) => {
       triggerHaptic('confirm', 12);
       update((prev) => {
@@ -1002,6 +1020,11 @@ export function useTrackerStore() {
                 ...s,
                 name: nextName,
                 startDate: nextDate,
+                endDate: patch.endDate !== undefined ? patch.endDate || undefined : s.endDate,
+                previousEndDate:
+                  patch.previousEndDate !== undefined
+                    ? patch.previousEndDate || undefined
+                    : s.previousEndDate,
                 isUpcoming: nextUpcoming,
                 isCompleted: !nextUpcoming,
               };
@@ -1125,7 +1148,12 @@ export function useTrackerStore() {
   );
 
   const addExamSession = useCallback(
-    (name: string, startDate: string, isUpcoming = false) => {
+    (
+      name: string,
+      startDate: string,
+      isUpcoming = false,
+      extras?: {endDate?: string; previousEndDate?: string}
+    ) => {
       const id = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`;
       triggerHaptic('confirm', 12);
       update((prev) => {
@@ -1136,7 +1164,16 @@ export function useTrackerStore() {
           ...prev,
           sessions: [
             ...nextSessions,
-            {id, name, startDate, isUpcoming, isCompleted: !isUpcoming, entries: []},
+            {
+              id,
+              name,
+              startDate,
+              endDate: extras?.endDate || undefined,
+              previousEndDate: extras?.previousEndDate || undefined,
+              isUpcoming,
+              isCompleted: !isUpcoming,
+              entries: [],
+            },
           ].sort((a, b) => a.startDate.localeCompare(b.startDate)),
         };
       });

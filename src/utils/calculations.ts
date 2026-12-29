@@ -37,7 +37,7 @@ export function formatShortDate(iso: string): string {
 }
 
 export interface ArticleshipSummary {
-  status: 'upcoming' | 'active' | 'endedPending' | 'completed';
+  status: 'unset' | 'upcoming' | 'active' | 'endedPending' | 'completed';
   daysLeft: number; // NEVER negative
   daysUntilStart: number; // NEVER negative
   elapsedDays: number;
@@ -45,11 +45,45 @@ export interface ArticleshipSummary {
   progressPct: number;
 }
 
+const LEVEL_SORT_ORDER: Record<string, number> = {
+  Certificate: 0,
+  Professional: 1,
+  Advanced: 2,
+};
+
+const PAPER_INDEX_MAP: Record<string, number> = Object.fromEntries(
+  ICAB_PAPERS.map((p, idx) => [p.id, idx])
+);
+
+/**
+ * Canonical sort: Level (Certificate -> Professional -> Advanced) then ICAB paper hierarchy order.
+ */
+export function comparePapersByLevelAndOrder(paperIdA: string, paperIdB: string): number {
+  const pa = PAPER_BY_ID[paperIdA];
+  const pb = PAPER_BY_ID[paperIdB];
+  const la = pa ? LEVEL_SORT_ORDER[pa.level] ?? 99 : 99;
+  const lb = pb ? LEVEL_SORT_ORDER[pb.level] ?? 99 : 99;
+  if (la !== lb) return la - lb;
+  const ia = PAPER_INDEX_MAP[paperIdA] ?? 999;
+  const ib = PAPER_INDEX_MAP[paperIdB] ?? 999;
+  return ia - ib;
+}
+
 /**
  * Computes articleship days & progress — strictly guarantees zero negative days
- * before start or after end, and marks complete ONLY when user confirms.
+ * before start or after end, handles empty/unset dates safely, and marks complete ONLY when user confirms.
  */
 export function computeArticleshipSummary(state: ArticleshipState, now = new Date()): ArticleshipSummary {
+  if (!state.startDate || !state.endDate) {
+    return {
+      status: 'unset',
+      daysLeft: 0,
+      daysUntilStart: 0,
+      elapsedDays: 0,
+      totalDays: 0,
+      progressPct: 0,
+    };
+  }
   const start = parseLocalDate(state.startDate);
   const end = parseLocalDate(state.endDate);
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
@@ -437,4 +471,44 @@ export function getUpcomingSessionCountdown(targetIsoDate: string, now = new Dat
   const hours = Math.floor((diff % MS_PER_DAY) / (60 * 60 * 1000));
   const minutes = Math.floor((diff % (60 * 60 * 1000)) / (60 * 1000));
   return {days, hours, minutes, isPast: target.getTime() <= now.getTime()};
+}
+
+/**
+ * Returns true only once the session has actually ended:
+ * - If endDate is set: today > endDate
+ * - Otherwise: today > startDate (exam start day has already passed)
+ */
+export function hasSessionEnded(
+  session: {startDate: string; endDate?: string},
+  now = new Date()
+): boolean {
+  const anchorIso = session.endDate || session.startDate;
+  if (!anchorIso) return false;
+  const anchor = parseLocalDate(anchorIso);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+  return today.getTime() > anchor.getTime();
+}
+
+/**
+ * Liquid progress window from previous session end date -> upcoming session start date.
+ */
+export function getSessionWindowProgress(
+  previousEndDate: string | undefined,
+  startDate: string,
+  now = new Date()
+): {hasWindow: boolean; pct: number; elapsedDays: number; totalDays: number} {
+  if (!previousEndDate || !startDate) {
+    return {hasWindow: false, pct: 0, elapsedDays: 0, totalDays: 0};
+  }
+  const prevEnd = parseLocalDate(previousEndDate);
+  const start = parseLocalDate(startDate);
+  const totalMs = start.getTime() - prevEnd.getTime();
+  if (totalMs <= 0) {
+    return {hasWindow: false, pct: 0, elapsedDays: 0, totalDays: 0};
+  }
+  const elapsedMs = Math.max(0, Math.min(totalMs, now.getTime() - prevEnd.getTime()));
+  const totalDays = Math.max(1, Math.round(totalMs / MS_PER_DAY));
+  const elapsedDays = Math.max(0, Math.min(totalDays, Math.round(elapsedMs / MS_PER_DAY)));
+  const pct = Math.min(100, Math.max(0, (elapsedMs / totalMs) * 100));
+  return {hasWindow: true, pct, elapsedDays, totalDays};
 }

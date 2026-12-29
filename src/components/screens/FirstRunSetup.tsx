@@ -105,12 +105,13 @@ export function FirstRunSetup({
   const [icabRegNo, setIcabRegNo] = useState(state.articleship.icabRegNo || '');
   const [firmName, setFirmName] = useState(state.articleship.firmName || '');
   const [principalName, setPrincipalName] = useState(state.articleship.principalName || '');
-  const [startDate, setStartDate] = useState(state.articleship.startDate || '2025-01-01');
-  const [endDate, setEndDate] = useState(state.articleship.endDate || '2027-12-31');
+  const [startDate, setStartDate] = useState(state.articleship.startDate || '');
+  const [endDate, setEndDate] = useState(state.articleship.endDate || '');
   const [statusChoice, setStatusChoice] = useState<'notStarted' | 'active' | 'completed'>(() => {
     if (state.articleship.confirmedComplete && isEndDateElapsed(state.articleship.endDate)) {
       return 'completed';
     }
+    if (!state.articleship.startDate) return 'active';
     const start = parseLocalDate(state.articleship.startDate);
     const now = new Date();
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
@@ -147,6 +148,7 @@ export function FirstRunSetup({
   useBackHandler(step === 2, () => setStep(1));
 
   const elapsed = isEndDateElapsed(endDate);
+  const datesMissing = !startDate || !endDate;
   const datesInverted = Boolean(startDate && endDate && endDate < startDate);
 
   const sessionOptions = useMemo<M3SelectOption[]>(() => {
@@ -445,7 +447,7 @@ export function FirstRunSetup({
                   <Calendar className="w-3.5 h-3.5" /> Start date
                 </span>
                 <span className="text-[13.5px] font-bold mt-1 block tabular-nums-expressive">
-                  {formatDisplayDate(startDate)}
+                  {startDate ? formatDisplayDate(startDate) : 'Pick date'}
                 </span>
               </button>
 
@@ -462,7 +464,7 @@ export function FirstRunSetup({
                   <Calendar className="w-3.5 h-3.5" /> End date
                 </span>
                 <span className="text-[13.5px] font-bold mt-1 block tabular-nums-expressive">
-                  {formatDisplayDate(endDate)}
+                  {endDate ? formatDisplayDate(endDate) : 'Pick date'}
                 </span>
               </button>
             </div>
@@ -510,7 +512,7 @@ export function FirstRunSetup({
 
           <button
             type="button"
-            disabled={datesInverted}
+            disabled={datesInverted || datesMissing}
             onClick={() => {
               triggerHaptic('confirm', 12);
               setStep(2);
@@ -518,7 +520,7 @@ export function FirstRunSetup({
             className="w-full h-13 rounded-full text-[14.5px] font-bold flex items-center justify-center gap-2 press-scale shadow-sm disabled:opacity-45"
             style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
           >
-            Next: Papers passed
+            {datesMissing ? 'Pick articleship dates to continue' : 'Next: Papers passed'}
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>

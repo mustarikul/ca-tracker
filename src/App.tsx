@@ -39,6 +39,9 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('journey');
   const [papersLevel, setPapersLevel] = useState<PaperLevel>('Certificate');
   const [openPaperId, setOpenPaperId] = useState<string | null>(null);
+  const [sessionsInitialTab, setSessionsInitialTab] = useState<
+    'upcoming' | 'results' | 'failures' | undefined
+  >(undefined);
   const needsOnboarding = !store.state.articleship.hasCompletedOnboarding;
 
   const isNativeAndroid =
@@ -130,6 +133,11 @@ export default function App() {
           onUpdateArticleship={store.updateArticleshipDates}
           onToggleArticleshipConfirm={store.toggleArticleshipConfirm}
           onUpdateSessionDate={store.updateUpcomingSessionDate}
+          onUpdateSession={store.updateExamSession}
+          onOpenSessionsResults={() => {
+            setSessionsInitialTab('results');
+            setActiveTab('sessions');
+          }}
         />
       )}
 
@@ -158,6 +166,8 @@ export default function App() {
       {activeTab === 'sessions' && (
         <SessionsScreen
           state={store.state}
+          initialTab={sessionsInitialTab}
+          onClearInitialTab={() => setSessionsInitialTab(undefined)}
           onUpdateSessionDate={store.updateUpcomingSessionDate}
           onUpdateSession={store.updateExamSession}
           onUpsertEntry={store.upsertSessionEntry}
@@ -206,7 +216,6 @@ export default function App() {
           onDeleteSessionLabel={store.deleteUniversalSession}
           onExport={store.exportJson}
           onImport={store.importJson}
-          onReopenSetup={store.reopenFirstTimeSetup}
           onResetAll={store.resetAllData}
         />
       )}

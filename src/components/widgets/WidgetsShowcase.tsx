@@ -284,7 +284,7 @@ export function WidgetsShowcase({
             <Flame className="w-3.5 h-3.5" />
             <span className="font-semibold">
               {shameCount > 0
-                ? `${shameCount} Hall of Shame item${shameCount > 1 ? 's' : ''}`
+                ? `${shameCount} failure${shameCount > 1 ? 's' : ''} logged`
                 : 'No failed attempts'}
             </span>
           </div>

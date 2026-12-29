@@ -24,10 +24,13 @@ import {triggerHaptic} from '../../utils/haptics';
 import {ICABGrade, SessionEntryStatus, TrackerState} from '../../types/icab';
 import {
   checkEligibility,
+  comparePapersByLevelAndOrder,
   computePaperStatuses,
   formatDisplayDate,
   formatShortDate,
   getUpcomingSessionCountdown,
+  hasSessionEnded,
+  todayISO,
 } from '../../utils/calculations';
 import {M3RadialProgress, M3SegmentedTabs, PhoneBottomSheet} from '../m3/M3Controls';
 import {M3DatePickerSheet} from '../m3/M3DateTimePickers';
@@ -35,10 +38,18 @@ import {M3ConfirmDialog, M3PickerField, M3SelectOption, M3SelectSheet} from '../
 
 interface SessionsScreenProps {
   state: TrackerState;
+  initialTab?: 'upcoming' | 'results' | 'failures';
+  onClearInitialTab?: () => void;
   onUpdateSessionDate: (sessionId: string, startDate: string) => void;
   onUpdateSession: (
     sessionId: string,
-    patch: {name?: string; startDate?: string; isUpcoming?: boolean}
+    patch: {
+      name?: string;
+      startDate?: string;
+      endDate?: string;
+      previousEndDate?: string;
+      isUpcoming?: boolean;
+    }
   ) => void;
   onUpsertEntry: (
     sessionId: string,
@@ -54,7 +65,12 @@ interface SessionsScreenProps {
     }
   ) => void;
   onRemoveEntry: (sessionId: string, paperId: string) => void;
-  onAddSession: (name: string, startDate: string, isUpcoming?: boolean) => string;
+  onAddSession: (
+    name: string,
+    startDate: string,
+    isUpcoming?: boolean,
+    extras?: {endDate?: string; previousEndDate?: string}
+  ) => string;
   onAddSessionLabel?: (label: string) => void;
   onSetActiveUpcoming: (sessionId: string) => void;
   onAddImprovement: (sessionId: string, paperId: string, text: string) => void;
@@ -65,6 +81,8 @@ interface SessionsScreenProps {
 
 export function SessionsScreen({
   state,
+  initialTab,
+  onClearInitialTab,
   onUpdateSessionDate,
   onUpdateSession,
   onUpsertEntry,
@@ -77,8 +95,15 @@ export function SessionsScreen({
   onDeleteImprovement,
   onOpenPaperChecklist,
 }: SessionsScreenProps) {
-  const [tab, setTab] = useState<'upcoming' | 'results' | 'shame'>('upcoming');
+  const [tab, setTab] = useState<'upcoming' | 'results' | 'failures'>('upcoming');
   const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    if (initialTab) {
+      setTab(initialTab);
+      onClearInitialTab?.();
+    }
+  }, [initialTab, onClearInitialTab]);
 
   const [pickingSessionDateId, setPickingSessionDateId] = useState<string | null>(null);
   const [pickingPaperDate, setPickingPaperDate] = useState<{
@@ -101,13 +126,18 @@ export function SessionsScreen({
   );
   const [resultsFilter, setResultsFilter] = useState<string>('all');
   const [gradeModal, setGradeModal] = useState<{sessionId: string; paperId: string} | null>(null);
+  const [modalMode, setModalMode] = useState<'planned' | 'pending' | 'graded'>('graded');
   const [newSessionOpen, setNewSessionOpen] = useState(false);
   const [newSessionName, setNewSessionName] = useState('');
-  const [newSessionDate, setNewSessionDate] = useState('2027-05-01');
+  const [newSessionDate, setNewSessionDate] = useState(() => todayISO());
+  const [newSessionEndDate, setNewSessionEndDate] = useState('');
+  const [newSessionPrevEndDate, setNewSessionPrevEndDate] = useState('');
   const [newSessionUpcoming, setNewSessionUpcoming] = useState(
     () => !state.sessions.some((s) => s.isUpcoming)
   );
-  const [pickingNewSessionDate, setPickingNewSessionDate] = useState(false);
+  const [pickingNewSessionField, setPickingNewSessionField] = useState<
+    null | 'start' | 'end' | 'prevEnd'
+  >(null);
   const [confirmRemoveEntry, setConfirmRemoveEntry] = useState<{
     sessionId: string;
     paperId: string;
@@ -116,10 +146,14 @@ export function SessionsScreen({
   } | null>(null);
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editSessionName, setEditSessionName] = useState('');
-  const [editSessionDate, setEditSessionDate] = useState('2027-05-01');
+  const [editSessionDate, setEditSessionDate] = useState(() => todayISO());
+  const [editSessionEndDate, setEditSessionEndDate] = useState('');
+  const [editSessionPrevEndDate, setEditSessionPrevEndDate] = useState('');
   const [editSessionUpcoming, setEditSessionUpcoming] = useState(false);
-  const [pickingEditSessionDate, setPickingEditSessionDate] = useState(false);
-  const [shameDrafts, setShameDrafts] = useState<Record<string, string>>({});
+  const [pickingEditSessionField, setPickingEditSessionField] = useState<
+    null | 'start' | 'end' | 'prevEnd'
+  >(null);
+  const [failureDrafts, setFailureDrafts] = useState<Record<string, string>>({});
   const [confirmDeletePoint, setConfirmDeletePoint] = useState<{
     sessionId: string;
     paperId: string;
@@ -127,7 +161,7 @@ export function SessionsScreen({
     text: string;
   } | null>(null);
 
-  // Anytime "Log past result / shame" sheet
+  // Anytime "Log past result / failure" sheet
   const [logPastOpen, setLogPastOpen] = useState(false);
   const [pastSessionLabel, setPastSessionLabel] = useState(
     state.pastPaperSessions[0] || 'Unknown Session'
@@ -188,12 +222,38 @@ export function SessionsScreen({
     onUpsertEntry(viewedSession.id, paperId, {status: 'planned', provisional});
   };
 
-  // Hall of Shame strictly C, D, E (never F!)
-  const shameEntries = state.sessions.flatMap((session) =>
-    session.entries
-      .filter((e) => e.status === 'graded' && e.grade && GRADE_DEFS[e.grade].goesToHallOfShame)
-      .map((entry) => ({session, entry}))
+  // Failures strictly C, D, E (never F!) — ordered by Level then canonical paper order
+  const failureEntries = useMemo(
+    () =>
+      state.sessions
+        .flatMap((session) =>
+          session.entries
+            .filter((e) => e.status === 'graded' && e.grade && GRADE_DEFS[e.grade].goesToHallOfShame)
+            .map((entry) => ({session, entry}))
+        )
+        .sort((a, b) => comparePapersByLevelAndOrder(a.entry.paperId, b.entry.paperId)),
+    [state.sessions]
   );
+
+  const openPaperSheet = (sessionId: string, paperId: string) => {
+    const entry = state.sessions
+      .find((s) => s.id === sessionId)
+      ?.entries.find((e) => e.paperId === paperId);
+    setModalMode(entry?.status || 'planned');
+    setGradeModal({sessionId, paperId});
+  };
+
+  const sortedViewedEntries = useMemo(
+    () =>
+      viewedSession
+        ? [...viewedSession.entries].sort((a, b) =>
+            comparePapersByLevelAndOrder(a.paperId, b.paperId)
+          )
+        : [],
+    [viewedSession]
+  );
+
+  const viewedEnded = viewedSession ? hasSessionEnded(viewedSession, now) : false;
 
   const viewedStats = useMemo(() => {
     if (!viewedSession) return {passed: 0, failed: 0, pending: 0, planned: 0};
@@ -220,7 +280,7 @@ export function SessionsScreen({
       <header className="pt-1">
         <h1 className="text-[24px] font-bold tracking-tight font-display">Sessions</h1>
         <p className="text-[12px] mt-0.5" style={{color: 'var(--m3-on-surface-variant)'}}>
-          Explore sessions, targets & results
+          Explore sessions, results &amp; failures
         </p>
       </header>
 
@@ -229,7 +289,7 @@ export function SessionsScreen({
         options={[
           {id: 'upcoming', label: 'Explore'},
           {id: 'results', label: 'Results'},
-          {id: 'shame', label: `Shame (${shameEntries.length})`},
+          {id: 'failures', label: `Failures (${failureEntries.length})`},
         ]}
         value={tab}
         onChange={(id) => setTab(id)}
@@ -428,6 +488,8 @@ export function SessionsScreen({
                   setEditingSessionId(viewedSession.id);
                   setEditSessionName(viewedSession.name);
                   setEditSessionDate(viewedSession.startDate);
+                  setEditSessionEndDate(viewedSession.endDate || '');
+                  setEditSessionPrevEndDate(viewedSession.previousEndDate || '');
                   setEditSessionUpcoming(viewedSession.isUpcoming);
                 }}
                 className="h-10 px-3.5 rounded-full text-[12px] font-semibold flex items-center gap-1.5 press-scale"
@@ -478,7 +540,7 @@ export function SessionsScreen({
                 <div className="text-[12px]">Tap here to pick papers, log attempts, or record results.</div>
               </button>
             ) : (
-              viewedSession.entries.map((entry) => {
+              sortedViewedEntries.map((entry) => {
                 const paper = PAPER_BY_ID[entry.paperId];
                 if (!paper) return null;
                 const gradeMeta = entry.grade ? GRADE_DEFS[entry.grade] : null;
@@ -492,7 +554,7 @@ export function SessionsScreen({
                       type="button"
                       onClick={() => {
                         triggerHaptic('tap', 10);
-                        setGradeModal({sessionId: viewedSession.id, paperId: entry.paperId});
+                        openPaperSheet(viewedSession.id, entry.paperId);
                       }}
                       className="w-full text-left flex items-start justify-between gap-2 press-scale"
                     >
@@ -523,7 +585,9 @@ export function SessionsScreen({
                             ? formatGradeFull(entry.grade!)
                             : entry.status === 'pending'
                             ? 'Result pending'
-                            : 'Planned · Tap to log result'}
+                            : viewedEnded
+                            ? 'Session ended · Tap to log result'
+                            : 'Planned'}
                         </div>
                       </div>
                       <ChevronRight className="w-4 h-4 opacity-45 shrink-0 mt-1" />
@@ -608,10 +672,11 @@ export function SessionsScreen({
         const allRows = sessionsWithEntries.flatMap((session) =>
           session.entries.map((entry) => ({session, entry}))
         );
-        const filteredRows =
+        const filteredRows = (
           resultsFilter === 'all'
             ? allRows
-            : allRows.filter((r) => r.session.id === resultsFilter);
+            : allRows.filter((r) => r.session.id === resultsFilter)
+        ).sort((a, b) => comparePapersByLevelAndOrder(a.entry.paperId, b.entry.paperId));
 
         const passedCount = filteredRows.filter(
           ({entry}) =>
@@ -811,7 +876,7 @@ export function SessionsScreen({
                         type="button"
                         onClick={() => {
                           triggerHaptic('tap', 10);
-                          setGradeModal({sessionId: session.id, paperId: entry.paperId});
+                          openPaperSheet(session.id, entry.paperId);
                         }}
                         className="flex-1 min-w-0 flex items-center gap-3 text-left press-scale"
                       >
@@ -878,8 +943,8 @@ export function SessionsScreen({
         );
       })()}
 
-      {/* HALL OF SHAME TAB */}
-      {tab === 'shame' && (
+      {/* FAILURES TAB — ordered by Level then canonical paper order, with Delete on every attempt */}
+      {tab === 'failures' && (
         <div className="space-y-3">
           <div
             className="rounded-[22px] p-4 text-[12px] leading-relaxed"
@@ -888,7 +953,7 @@ export function SessionsScreen({
               color: 'var(--m3-on-surface-variant)',
             }}
           >
-            Failed attempts appear here with your improvement checklist. Papers marked{' '}
+            Failed attempts appear here with your future improvement notes. Papers marked{' '}
             <strong style={{color: 'var(--m3-on-surface)'}}>Not appeared</strong> never count as
             a failure.
           </div>
@@ -911,10 +976,10 @@ export function SessionsScreen({
             }}
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
-            Log past failed attempt &amp; shame notes
+            Log past failed attempt &amp; improvement notes
           </button>
 
-          {shameEntries.length === 0 ? (
+          {failureEntries.length === 0 ? (
             <div
               className="rounded-[26px] p-7 text-center space-y-1.5"
               style={{
@@ -929,7 +994,7 @@ export function SessionsScreen({
               <div className="text-[12px]">No failed attempts logged yet.</div>
             </div>
           ) : (
-            shameEntries.map(({session, entry}) => {
+            failureEntries.map(({session, entry}) => {
               const paper = PAPER_BY_ID[entry.paperId];
               if (!paper || !entry.grade) return null;
               const draftKey = `${session.id}-${entry.paperId}`;
@@ -943,24 +1008,56 @@ export function SessionsScreen({
                   className="rounded-[26px] p-4 space-y-3"
                   style={{backgroundColor: 'var(--m3-surface-container-low)'}}
                 >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('tap', 10);
+                        openPaperSheet(session.id, entry.paperId);
+                      }}
+                      className="min-w-0 flex-1 text-left press-scale"
+                    >
                       <div className="text-[11px]" style={{color: 'var(--m3-on-surface-variant)'}}>
-                        {session.name} · {formatGradeFull(entry.grade)}
+                        {paper.level} Level · {session.name}
                       </div>
                       <h3 className="text-[15px] font-bold leading-snug mt-0.5">{paper.name}</h3>
+                      <div className="text-[11.5px] font-bold mt-0.5" style={{color: 'var(--m3-error)'}}>
+                        {formatGradeFull(entry.grade)}
+                      </div>
+                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <M3RadialProgress
+                        value={pct}
+                        size={42}
+                        strokeWidth={4.5}
+                        color="var(--m3-error)"
+                        trackColor="var(--m3-error-container)"
+                      >
+                        <span className="text-[10px] font-bold tabular-nums-expressive">
+                          {donePts}/{totalPts}
+                        </span>
+                      </M3RadialProgress>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('tap', 8);
+                          setConfirmRemoveEntry({
+                            sessionId: session.id,
+                            paperId: entry.paperId,
+                            paperName: paper.name,
+                            sessionName: session.name,
+                          });
+                        }}
+                        className="w-9 h-9 rounded-full flex items-center justify-center press-scale"
+                        style={{
+                          backgroundColor: 'var(--m3-error-container)',
+                          color: 'var(--m3-on-error-container)',
+                        }}
+                        aria-label={`Delete failed attempt for ${paper.name}`}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </div>
-                    <M3RadialProgress
-                      value={pct}
-                      size={44}
-                      strokeWidth={4.5}
-                      color="var(--m3-error)"
-                      trackColor="var(--m3-error-container)"
-                    >
-                      <span className="text-[10px] font-bold tabular-nums-expressive">
-                        {donePts}/{totalPts}
-                      </span>
-                    </M3RadialProgress>
                   </div>
 
                   <div className="space-y-1.5">
@@ -1003,7 +1100,7 @@ export function SessionsScreen({
                           }}
                           className="p-1 opacity-65 hover:opacity-100 press-scale"
                           style={{color: 'var(--m3-error)'}}
-                          aria-label="Delete point"
+                          aria-label="Delete note"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1014,21 +1111,21 @@ export function SessionsScreen({
                   <div className="flex gap-2">
                     <input
                       type="text"
-                      value={shameDrafts[draftKey] || ''}
+                      value={failureDrafts[draftKey] || ''}
                       onChange={(e) =>
-                        setShameDrafts((d) => ({...d, [draftKey]: e.target.value}))
+                        setFailureDrafts((d) => ({...d, [draftKey]: e.target.value}))
                       }
-                      placeholder="Add improvement point..."
+                      placeholder="Add future improvement note..."
                       className="flex-1 h-10 px-3.5 rounded-[18px] text-[12.5px] outline-none"
                       style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
                     />
                     <button
                       type="button"
                       onClick={() => {
-                        const txt = shameDrafts[draftKey] || '';
+                        const txt = failureDrafts[draftKey] || '';
                         if (txt.trim()) {
                           onAddImprovement(session.id, entry.paperId, txt);
-                          setShameDrafts((d) => ({...d, [draftKey]: ''}));
+                          setFailureDrafts((d) => ({...d, [draftKey]: ''}));
                         }
                       }}
                       className="h-10 px-4 rounded-full text-[12px] font-bold press-scale shrink-0"
@@ -1177,56 +1274,148 @@ export function SessionsScreen({
         </div>
       </PhoneBottomSheet>
 
-      {/* Log Grade / Status Sheet (Full forms prominent!) */}
+      {/* Streamlined Material 3 Expressive Paper Action Sheet (used by Explore, Results, Failures) */}
       <PhoneBottomSheet
         open={Boolean(gradeModal)}
         onClose={() => setGradeModal(null)}
-        title={gradeModal ? PAPER_BY_ID[gradeModal.paperId]?.name || 'Log result' : ''}
+        title={gradeModal ? PAPER_BY_ID[gradeModal.paperId]?.name || 'Paper details' : ''}
         subtitle={
           gradeModal
-            ? `${state.sessions.find((s) => s.id === gradeModal.sessionId)?.name || ''} · Select status or result`
+            ? `${PAPER_BY_ID[gradeModal.paperId]?.level || ''} Level · ${
+                state.sessions.find((s) => s.id === gradeModal.sessionId)?.name || ''
+              }`
             : ''
         }
       >
         {gradeModal && (() => {
-          const entry = state.sessions
-            .find((s) => s.id === gradeModal.sessionId)
-            ?.entries.find((e) => e.paperId === gradeModal.paperId);
+          const session = state.sessions.find((s) => s.id === gradeModal.sessionId);
+          const entry = session?.entries.find((e) => e.paperId === gradeModal.paperId);
+          const gradeMeta = entry?.grade ? GRADE_DEFS[entry.grade] : null;
+          const statusLabel =
+            entry?.status === 'graded' && gradeMeta
+              ? entry.grade === 'cn' && entry.conversionCompleted
+                ? 'Converted (cn)'
+                : formatGradeFull(entry.grade!)
+              : entry?.status === 'pending'
+              ? 'Result pending'
+              : 'Planned';
+          const statusBg =
+            entry?.status === 'graded' && gradeMeta
+              ? gradeMeta.tone === 'success' || (entry.grade === 'cn' && entry.conversionCompleted)
+                ? 'var(--m3-success-container)'
+                : gradeMeta.tone === 'danger'
+                ? 'var(--m3-error-container)'
+                : gradeMeta.tone === 'warning'
+                ? 'var(--m3-tertiary-container)'
+                : 'var(--m3-surface-container-high)'
+              : entry?.status === 'pending'
+              ? 'var(--m3-tertiary-container)'
+              : 'var(--m3-primary-container)';
+          const statusFg =
+            entry?.status === 'graded' && gradeMeta
+              ? gradeMeta.tone === 'success' || (entry.grade === 'cn' && entry.conversionCompleted)
+                ? 'var(--m3-on-success-container)'
+                : gradeMeta.tone === 'danger'
+                ? 'var(--m3-on-error-container)'
+                : gradeMeta.tone === 'warning'
+                ? 'var(--m3-on-tertiary-container)'
+                : 'var(--m3-on-surface)'
+              : entry?.status === 'pending'
+              ? 'var(--m3-on-tertiary-container)'
+              : 'var(--m3-on-primary-container)';
+
           return (
-            <div className="space-y-3 pb-2">
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onUpsertEntry(gradeModal.sessionId, gradeModal.paperId, {
-                      status: 'planned',
-                      grade: undefined,
-                    });
-                    setGradeModal(null);
-                  }}
-                  className="h-11 rounded-[18px] text-[12.5px] font-semibold press-scale"
-                  style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
-                >
-                  Planned
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onUpsertEntry(gradeModal.sessionId, gradeModal.paperId, {
-                      status: 'pending',
-                      grade: undefined,
-                    });
-                    setGradeModal(null);
-                  }}
-                  className="h-11 rounded-[18px] text-[12.5px] font-semibold press-scale"
-                  style={{
-                    backgroundColor: 'var(--m3-tertiary-container)',
-                    color: 'var(--m3-on-tertiary-container)',
-                  }}
-                >
-                  Result pending
-                </button>
+            <div className="space-y-4 pb-2">
+              {/* Calm current status hero */}
+              <div
+                className="rounded-[22px] px-4 py-3 flex items-center justify-between gap-3"
+                style={{backgroundColor: statusBg, color: statusFg}}
+              >
+                <div className="min-w-0">
+                  <div className="text-[10.5px] font-semibold opacity-75">Current status</div>
+                  <div className="text-[15px] font-extrabold font-display leading-tight mt-0.5 truncate">
+                    {statusLabel}
+                  </div>
+                </div>
+                {entry?.status === 'graded' && gradeMeta && (
+                  <span className="text-[16px] font-extrabold font-display px-3 py-1 rounded-[14px] bg-white/40 dark:bg-black/20 shrink-0">
+                    {gradeMeta.code}
+                  </span>
+                )}
               </div>
+
+              {/* Clean 3-way segmented status switcher */}
+              <M3SegmentedTabs<'planned' | 'pending' | 'graded'>
+                options={[
+                  {id: 'planned', label: 'Planned'},
+                  {id: 'pending', label: 'Pending'},
+                  {id: 'graded', label: 'Graded'},
+                ]}
+                value={modalMode}
+                onChange={(next) => {
+                  setModalMode(next);
+                  if (next === 'planned' || next === 'pending') {
+                    onUpsertEntry(gradeModal.sessionId, gradeModal.paperId, {
+                      status: next,
+                      grade: undefined,
+                    });
+                    setGradeModal(null);
+                  }
+                }}
+                variant="primary"
+              />
+
+              {/* Compact 2-column expressive grade grid (only when Graded is active) */}
+              {modalMode === 'graded' && (
+                <div className="grid grid-cols-2 gap-2">
+                  {GRADE_ORDER.map((g) => {
+                    const meta = GRADE_DEFS[g];
+                    const selected = entry?.status === 'graded' && entry?.grade === g;
+                    const bg =
+                      meta.tone === 'success'
+                        ? 'var(--m3-success-container)'
+                        : meta.tone === 'danger'
+                        ? 'var(--m3-error-container)'
+                        : meta.tone === 'warning'
+                        ? 'var(--m3-tertiary-container)'
+                        : 'var(--m3-surface-container-high)';
+                    const fg =
+                      meta.tone === 'success'
+                        ? 'var(--m3-on-success-container)'
+                        : meta.tone === 'danger'
+                        ? 'var(--m3-on-error-container)'
+                        : meta.tone === 'warning'
+                        ? 'var(--m3-on-tertiary-container)'
+                        : 'var(--m3-on-surface)';
+                    return (
+                      <button
+                        key={g}
+                        type="button"
+                        onClick={() => {
+                          onUpsertEntry(gradeModal.sessionId, gradeModal.paperId, {
+                            status: 'graded',
+                            grade: g,
+                          });
+                          setGradeModal(null);
+                        }}
+                        className="rounded-[18px] px-3 py-2.5 text-left flex items-center gap-2.5 press-scale transition-all"
+                        style={{
+                          backgroundColor: bg,
+                          color: fg,
+                          boxShadow: selected ? 'inset 0 0 0 2px currentColor' : 'none',
+                        }}
+                      >
+                        <span className="w-8 h-8 rounded-[12px] flex items-center justify-center text-[12px] font-extrabold font-display bg-white/45 dark:bg-black/20 shrink-0">
+                          {meta.code}
+                        </span>
+                        <span className="text-[11.5px] font-bold leading-tight">
+                          {meta.meaning}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               {entry?.grade === 'cn' && (
                 <button
@@ -1239,7 +1428,7 @@ export function SessionsScreen({
                     });
                     setGradeModal(null);
                   }}
-                  className="w-full h-11 rounded-[18px] text-[12.5px] font-bold press-scale"
+                  className="w-full h-11 rounded-full text-[12.5px] font-bold press-scale"
                   style={{
                     backgroundColor: entry.conversionCompleted
                       ? 'var(--m3-success-container)'
@@ -1250,81 +1439,54 @@ export function SessionsScreen({
                   }}
                 >
                   {entry.conversionCompleted
-                    ? 'Conversion course completed (tap to undo)'
+                    ? 'Conversion completed (tap to undo)'
                     : 'Mark conversion course completed'}
                 </button>
               )}
 
-              <div className="space-y-1.5">
-                {GRADE_ORDER.map((g) => {
-                  const meta = GRADE_DEFS[g];
-                  return (
-                    <button
-                      key={g}
-                      type="button"
-                      onClick={() => {
-                        onUpsertEntry(gradeModal.sessionId, gradeModal.paperId, {
-                          status: 'graded',
-                          grade: g,
-                        });
-                        setGradeModal(null);
-                      }}
-                      className="w-full text-left px-4 py-3 rounded-[20px] flex items-center justify-between gap-2 press-scale transition-opacity hover:opacity-90"
-                      style={{
-                        backgroundColor:
-                          meta.tone === 'success'
-                            ? 'var(--m3-success-container)'
-                            : meta.tone === 'danger'
-                            ? 'var(--m3-error-container)'
-                            : meta.tone === 'warning'
-                            ? 'var(--m3-tertiary-container)'
-                            : 'var(--m3-surface-container-high)',
-                        color:
-                          meta.tone === 'success'
-                            ? 'var(--m3-on-success-container)'
-                            : meta.tone === 'danger'
-                            ? 'var(--m3-on-error-container)'
-                            : meta.tone === 'warning'
-                            ? 'var(--m3-on-tertiary-container)'
-                            : 'var(--m3-on-surface)',
-                      }}
-                    >
-                      <span className="text-[13.5px] font-semibold">{formatGradeFull(g)}</span>
-                      <span className="text-[11px] font-semibold shrink-0 opacity-75">
-                        {meta.goesToHallOfShame
-                          ? 'Shame'
-                          : meta.countsAsPassed
-                          ? 'Passed'
-                          : meta.code === 'F'
-                          ? 'No attempt'
-                          : 'Conversion'}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {entry && (
+              {/* Quiet secondary actions row */}
+              <div className="flex items-center gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => {
-                    triggerHaptic('tap', 8);
-                    const p = PAPER_BY_ID[gradeModal.paperId];
-                    const s = state.sessions.find((ses) => ses.id === gradeModal.sessionId);
+                    const pid = gradeModal.paperId;
                     setGradeModal(null);
-                    setConfirmRemoveEntry({
-                      sessionId: gradeModal.sessionId,
-                      paperId: gradeModal.paperId,
-                      paperName: p?.name || 'paper',
-                      sessionName: s?.name || 'this session',
-                    });
+                    onOpenPaperChecklist(pid);
                   }}
-                  className="w-full h-10 rounded-full text-[12px] font-semibold press-scale"
-                  style={{color: 'var(--m3-error)'}}
+                  className="flex-1 h-11 rounded-full text-[12.5px] font-bold flex items-center justify-center gap-1.5 press-scale"
+                  style={{
+                    backgroundColor: 'var(--m3-secondary-container)',
+                    color: 'var(--m3-on-secondary-container)',
+                  }}
                 >
-                  Remove from {state.sessions.find((s) => s.id === gradeModal.sessionId)?.name}
+                  <BookOpen className="w-4 h-4" />
+                  Checklist
                 </button>
-              )}
+                {entry && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('tap', 8);
+                      const p = PAPER_BY_ID[gradeModal.paperId];
+                      setGradeModal(null);
+                      setConfirmRemoveEntry({
+                        sessionId: gradeModal.sessionId,
+                        paperId: gradeModal.paperId,
+                        paperName: p?.name || 'paper',
+                        sessionName: session?.name || 'this session',
+                      });
+                    }}
+                    className="h-11 px-4 rounded-full text-[12.5px] font-bold flex items-center justify-center gap-1.5 press-scale"
+                    style={{
+                      backgroundColor: 'var(--m3-error-container)',
+                      color: 'var(--m3-on-error-container)',
+                    }}
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    Delete
+                  </button>
+                )}
+              </div>
             </div>
           );
         })()}
@@ -1350,9 +1512,19 @@ export function SessionsScreen({
               disabled={!newSessionName.trim()}
               onClick={() => {
                 if (newSessionName.trim()) {
-                  const id = onAddSession(newSessionName.trim(), newSessionDate, newSessionUpcoming);
+                  const id = onAddSession(
+                    newSessionName.trim(),
+                    newSessionDate,
+                    newSessionUpcoming,
+                    {
+                      endDate: newSessionEndDate || undefined,
+                      previousEndDate: newSessionPrevEndDate || undefined,
+                    }
+                  );
                   setSelectedSessionId(id);
                   setNewSessionName('');
+                  setNewSessionEndDate('');
+                  setNewSessionPrevEndDate('');
                   setNewSessionOpen(false);
                 }
               }}
@@ -1373,17 +1545,45 @@ export function SessionsScreen({
             className="w-full h-11 px-4 rounded-[18px] text-[13.5px] outline-none"
             style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
           />
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => setPickingNewSessionField('start')}
+              className="text-left p-3.5 rounded-[20px] press-scale"
+              style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+            >
+              <span className="text-[10.5px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
+                Session start
+              </span>
+              <span className="text-[13px] font-bold tabular-nums-expressive">
+                {formatDisplayDate(newSessionDate)}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPickingNewSessionField('end')}
+              className="text-left p-3.5 rounded-[20px] press-scale"
+              style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+            >
+              <span className="text-[10.5px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
+                Session end
+              </span>
+              <span className="text-[13px] font-bold tabular-nums-expressive">
+                {newSessionEndDate ? formatDisplayDate(newSessionEndDate) : 'Optional'}
+              </span>
+            </button>
+          </div>
           <button
             type="button"
-            onClick={() => setPickingNewSessionDate(true)}
+            onClick={() => setPickingNewSessionField('prevEnd')}
             className="w-full text-left p-3.5 rounded-[20px] press-scale"
             style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
           >
-            <span className="text-[11px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
-              Session start date
+            <span className="text-[10.5px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
+              Previous session end date (liquid bar start)
             </span>
-            <span className="text-[14px] font-bold">
-              {formatShortDate(newSessionDate)} ({newSessionDate.slice(0, 4)})
+            <span className="text-[13px] font-bold tabular-nums-expressive">
+              {newSessionPrevEndDate ? formatDisplayDate(newSessionPrevEndDate) : 'Optional'}
             </span>
           </button>
           <button
@@ -1426,7 +1626,7 @@ export function SessionsScreen({
         open={Boolean(pickingSessionDateId)}
         onClose={() => setPickingSessionDateId(null)}
         title="Exam session start date"
-        value={viewedSession?.startDate || '2027-05-01'}
+        value={viewedSession?.startDate || todayISO()}
         onConfirm={(iso) =>
           pickingSessionDateId && onUpdateSessionDate(pickingSessionDateId, iso)
         }
@@ -1435,7 +1635,7 @@ export function SessionsScreen({
         open={Boolean(pickingPaperDate)}
         onClose={() => setPickingPaperDate(null)}
         title="Paper timetable date"
-        value={pickingPaperDate?.value || viewedSession?.startDate || '2027-05-01'}
+        value={pickingPaperDate?.value || viewedSession?.startDate || todayISO()}
         onConfirm={(iso) => {
           if (pickingPaperDate) {
             onUpsertEntry(pickingPaperDate.sessionId, pickingPaperDate.paperId, {examDate: iso});
@@ -1450,14 +1650,30 @@ export function SessionsScreen({
         }}
       />
       <M3DatePickerSheet
-        open={pickingNewSessionDate}
-        onClose={() => setPickingNewSessionDate(false)}
+        open={pickingNewSessionField === 'start'}
+        onClose={() => setPickingNewSessionField(null)}
         title="New session start date"
         value={newSessionDate}
         onConfirm={(iso) => setNewSessionDate(iso)}
       />
+      <M3DatePickerSheet
+        open={pickingNewSessionField === 'end'}
+        onClose={() => setPickingNewSessionField(null)}
+        title="New session end date"
+        value={newSessionEndDate || newSessionDate}
+        onConfirm={(iso) => setNewSessionEndDate(iso)}
+        onClear={() => setNewSessionEndDate('')}
+      />
+      <M3DatePickerSheet
+        open={pickingNewSessionField === 'prevEnd'}
+        onClose={() => setPickingNewSessionField(null)}
+        title="Previous session end date"
+        value={newSessionPrevEndDate || todayISO()}
+        onConfirm={(iso) => setNewSessionPrevEndDate(iso)}
+        onClear={() => setNewSessionPrevEndDate('')}
+      />
 
-      {/* Edit Existing Session Sheet (rename + date + active upcoming) */}
+      {/* Edit Existing Session Sheet (rename + start/end/previousEnd dates + active upcoming) */}
       <PhoneBottomSheet
         open={Boolean(editingSessionId)}
         onClose={() => setEditingSessionId(null)}
@@ -1481,6 +1697,8 @@ export function SessionsScreen({
                   onUpdateSession(editingSessionId, {
                     name: editSessionName.trim(),
                     startDate: editSessionDate,
+                    endDate: editSessionEndDate,
+                    previousEndDate: editSessionPrevEndDate,
                     isUpcoming: editSessionUpcoming,
                   });
                   setEditingSessionId(null);
@@ -1503,17 +1721,45 @@ export function SessionsScreen({
             className="w-full h-11 px-4 rounded-[18px] text-[13.5px] outline-none"
             style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
           />
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => setPickingEditSessionField('start')}
+              className="text-left p-3.5 rounded-[20px] press-scale"
+              style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+            >
+              <span className="text-[10.5px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
+                Session start
+              </span>
+              <span className="text-[13px] font-bold tabular-nums-expressive">
+                {formatDisplayDate(editSessionDate)}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPickingEditSessionField('end')}
+              className="text-left p-3.5 rounded-[20px] press-scale"
+              style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+            >
+              <span className="text-[10.5px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
+                Session end
+              </span>
+              <span className="text-[13px] font-bold tabular-nums-expressive">
+                {editSessionEndDate ? formatDisplayDate(editSessionEndDate) : 'Optional'}
+              </span>
+            </button>
+          </div>
           <button
             type="button"
-            onClick={() => setPickingEditSessionDate(true)}
+            onClick={() => setPickingEditSessionField('prevEnd')}
             className="w-full text-left p-3.5 rounded-[20px] press-scale"
             style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
           >
-            <span className="text-[11px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
-              Session start date
+            <span className="text-[10.5px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
+              Previous session end date (liquid bar start)
             </span>
-            <span className="text-[14px] font-bold tabular-nums-expressive">
-              {formatDisplayDate(editSessionDate)}
+            <span className="text-[13px] font-bold tabular-nums-expressive">
+              {editSessionPrevEndDate ? formatDisplayDate(editSessionPrevEndDate) : 'Optional'}
             </span>
           </button>
           <button
@@ -1552,8 +1798,8 @@ export function SessionsScreen({
       </PhoneBottomSheet>
 
       <M3DatePickerSheet
-        open={pickingEditSessionDate}
-        onClose={() => setPickingEditSessionDate(false)}
+        open={pickingEditSessionField === 'start'}
+        onClose={() => setPickingEditSessionField(null)}
         title="Edit session start date"
         value={editSessionDate}
         onConfirm={(iso) => {
@@ -1564,6 +1810,22 @@ export function SessionsScreen({
           }
           setEditSessionDate(iso);
         }}
+      />
+      <M3DatePickerSheet
+        open={pickingEditSessionField === 'end'}
+        onClose={() => setPickingEditSessionField(null)}
+        title="Edit session end date"
+        value={editSessionEndDate || editSessionDate}
+        onConfirm={(iso) => setEditSessionEndDate(iso)}
+        onClear={() => setEditSessionEndDate('')}
+      />
+      <M3DatePickerSheet
+        open={pickingEditSessionField === 'prevEnd'}
+        onClose={() => setPickingEditSessionField(null)}
+        title="Previous session end date"
+        value={editSessionPrevEndDate || todayISO()}
+        onConfirm={(iso) => setEditSessionPrevEndDate(iso)}
+        onClear={() => setEditSessionPrevEndDate('')}
       />
 
       <M3ConfirmDialog
@@ -1595,7 +1857,7 @@ export function SessionsScreen({
           }
         }}
         icon={<Trash2 className="w-6 h-6" />}
-        title="Delete improvement note?"
+        title="Delete future improvement note?"
         message={`Remove "${confirmDeletePoint?.text || 'this note'}" from your improvement checklist?`}
         confirmLabel="Delete"
         cancelLabel="Keep"
@@ -1604,7 +1866,7 @@ export function SessionsScreen({
 
       {/* Anytime Log Past Result / Failed Attempt Sheet */}
       {(() => {
-        const isShameGrade =
+        const isFailureGrade =
           pastGradeChoice !== 'pending' && Boolean(GRADE_DEFS[pastGradeChoice]?.goesToHallOfShame);
         const pastSessionOptions: M3SelectOption[] = (() => {
           const unique = Array.from(
@@ -1626,7 +1888,7 @@ export function SessionsScreen({
             value: g,
             label: formatGradeFull(g),
             subtitle: GRADE_DEFS[g].goesToHallOfShame
-              ? 'Adds to Hall of Shame with improvement notes'
+              ? 'Adds to Failures with future improvement notes'
               : GRADE_DEFS[g].countsAsPassed
               ? 'Counts toward papers passed'
               : g === 'F'
@@ -1653,7 +1915,7 @@ export function SessionsScreen({
           const lower = name.toLowerCase();
           if (lower.includes('unknown')) return '2020-01-01';
           const yMatch = name.match(/(20\d{2})/);
-          const year = yMatch ? yMatch[1] : '2025';
+          const year = yMatch ? yMatch[1] : String(new Date().getFullYear());
           const monthMap: [string, string][] = [
             ['jan', '01'], ['feb', '02'], ['mar', '03'], ['apr', '04'],
             ['may', '05'], ['jun', '06'], ['jul', '07'], ['aug', '08'],
@@ -1673,7 +1935,7 @@ export function SessionsScreen({
             : onAddSession(sessionName, inferSessionIso(sessionName), false);
 
           const pendingNote = pastNoteInput.trim();
-          const finalNotes = isShameGrade
+          const finalNotes = isFailureGrade
             ? [...pastNotes, ...(pendingNote ? [pendingNote] : [])]
             : [];
 
@@ -1685,8 +1947,8 @@ export function SessionsScreen({
           setPastNoteInput('');
           setPastNotes([]);
           setLogPastOpen(false);
-          if (isShameGrade) {
-            setTab('shame');
+          if (isFailureGrade) {
+            setTab('failures');
           } else {
             setTab('results');
           }
@@ -1714,8 +1976,8 @@ export function SessionsScreen({
                     onClick={handleSavePastResult}
                     className="px-5 py-2 text-sm font-bold rounded-full press-scale"
                     style={{
-                      backgroundColor: isShameGrade ? 'var(--m3-error)' : 'var(--m3-primary)',
-                      color: isShameGrade ? 'var(--m3-on-error)' : 'var(--m3-on-primary)',
+                      backgroundColor: isFailureGrade ? 'var(--m3-error)' : 'var(--m3-primary)',
+                      color: isFailureGrade ? 'var(--m3-on-error)' : 'var(--m3-on-primary)',
                     }}
                   >
                     Save record
@@ -1744,7 +2006,7 @@ export function SessionsScreen({
                   onClick={() => setPastPicker('grade')}
                 />
 
-                {isShameGrade && (
+                {isFailureGrade && (
                   <div
                     className="rounded-[22px] p-3.5 space-y-2.5"
                     style={{
@@ -1752,7 +2014,7 @@ export function SessionsScreen({
                     }}
                   >
                     <div className="text-[12px] font-bold" style={{color: 'var(--m3-error)'}}>
-                      Shame / improvement notes (optional)
+                      Future improvement notes (optional)
                     </div>
                     {pastNotes.length > 0 && (
                       <div className="flex flex-wrap gap-1.5">
@@ -1791,7 +2053,7 @@ export function SessionsScreen({
                             setPastNoteInput('');
                           }
                         }}
-                        placeholder="What went wrong or needs revision?"
+                        placeholder="What will you improve next time?"
                         className="flex-1 h-10 px-3 rounded-[14px] text-[12px] outline-none"
                         style={{backgroundColor: 'var(--m3-surface-container-lowest)'}}
                       />

@@ -84,7 +84,7 @@ export interface SessionPaperEntry {
   examDate?: string;
   /** Conversion course completed toggle for grade 'cn' */
   conversionCompleted?: boolean;
-  /** Hall of Shame improvement points for failed attempts (C, D, E only) */
+  /** Future improvement notes for failed attempts (C, D, E only) */
   improvementPoints: ImprovementPoint[];
   loggedAt: string;
 }
@@ -94,6 +94,10 @@ export interface ExamSessionRecord {
   name: string;
   /** Session start date (YYYY-MM-DD), e.g., 2027-05-01 */
   startDate: string;
+  /** Session end date (YYYY-MM-DD) — used to know when to show "Tap to log result" */
+  endDate?: string;
+  /** Previous session end date (YYYY-MM-DD) — start anchor for the liquid prep progress bar */
+  previousEndDate?: string;
   isUpcoming: boolean;
   isCompleted: boolean;
   entries: SessionPaperEntry[];

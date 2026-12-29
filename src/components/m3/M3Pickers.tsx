@@ -320,9 +320,11 @@ export function M3ConfirmDialog({
   icon,
   title,
   message,
+  warningNote,
   confirmLabel = 'Delete',
   cancelLabel = 'Cancel',
   destructive = true,
+  countdownSeconds = 0,
 }: {
   open: boolean;
   onClose: () => void;
@@ -330,15 +332,42 @@ export function M3ConfirmDialog({
   icon?: React.ReactNode;
   title: string;
   message: string;
+  warningNote?: string;
   confirmLabel?: string;
   cancelLabel?: string;
   destructive?: boolean;
+  countdownSeconds?: number;
 }) {
+  const [remaining, setRemaining] = useState(countdownSeconds);
   useBackHandler(open, onClose);
   const isNative =
     typeof window !== 'undefined' && Boolean(window.CATrackerBridge?.isAndroidApp?.());
 
+  React.useEffect(() => {
+    if (!open) {
+      setRemaining(countdownSeconds);
+      return;
+    }
+    if (countdownSeconds <= 0) {
+      setRemaining(0);
+      return;
+    }
+    setRemaining(countdownSeconds);
+    const interval = setInterval(() => {
+      setRemaining((prev) => {
+        if (prev <= 1) {
+          clearInterval(interval);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [open, countdownSeconds]);
+
   if (!open) return null;
+
+  const locked = remaining > 0;
 
   return (
     <div
@@ -351,7 +380,7 @@ export function M3ConfirmDialog({
         onClick={onClose}
       />
       <div
-        className="relative z-10 w-full max-w-[320px] rounded-[28px] p-6 space-y-4 shadow-2xl animate-m3-pop"
+        className="relative z-10 w-full max-w-[330px] rounded-[28px] p-6 space-y-4 shadow-2xl animate-m3-pop"
         style={{
           backgroundColor: 'var(--m3-surface-container-high)',
           color: 'var(--m3-on-surface)',
@@ -381,6 +410,17 @@ export function M3ConfirmDialog({
             {message}
           </p>
         </div>
+        {warningNote && (
+          <div
+            className="rounded-[18px] px-3.5 py-2.5 text-[11.5px] font-semibold leading-snug text-center"
+            style={{
+              backgroundColor: 'var(--m3-error-container)',
+              color: 'var(--m3-on-error-container)',
+            }}
+          >
+            {warningNote}
+          </div>
+        )}
         <div className="flex items-center gap-2 pt-1">
           <button
             type="button"
@@ -395,18 +435,20 @@ export function M3ConfirmDialog({
           </button>
           <button
             type="button"
+            disabled={locked}
             onClick={() => {
+              if (locked) return;
               triggerHaptic(destructive ? 'reject' : 'confirm', 14);
               onConfirm();
               onClose();
             }}
-            className="flex-1 h-11 rounded-full text-[13px] font-bold press-scale"
+            className="flex-1 h-11 rounded-full text-[13px] font-bold press-scale tabular-nums-expressive transition-opacity disabled:opacity-45"
             style={{
               backgroundColor: destructive ? 'var(--m3-error)' : 'var(--m3-primary)',
               color: destructive ? 'var(--m3-on-error)' : 'var(--m3-on-primary)',
             }}
           >
-            {confirmLabel}
+            {locked ? `${confirmLabel} (${remaining}s)` : confirmLabel}
           </button>
         </div>
       </div>
