@@ -893,31 +893,6 @@ class MainActivity : AppCompatActivity() {
         fun getAppVersionCode(): Int = BuildConfig.VERSION_CODE
 
         @JavascriptInterface
-        fun canInstallApks(): Boolean = canRequestApkInstall()
-
-        @JavascriptInterface
-        fun openInstallPermissionSettings() {
-            runOnUiThread {
-                try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        val intent = Intent(
-                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                            Uri.parse("package:$packageName")
-                        ).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        startActivity(intent)
-                    }
-                } catch (_: Exception) {
-                    emitUpdateEvent(
-                        "catracker-update-error",
-                        JSONObject().put("message", "Unable to open install permission settings.")
-                    )
-                }
-            }
-        }
-
-        @JavascriptInterface
         fun fetchReleaseMetadata(@Suppress("UNUSED_PARAMETER") repoSlug: String) {
             val slug = OFFICIAL_REPO_SLUG
 
