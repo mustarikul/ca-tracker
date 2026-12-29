@@ -187,41 +187,17 @@ export function SettingsScreen({
       });
     };
 
-    const onProgress = (ev: Event) => {
-      const detail = (ev as CustomEvent<{percent?: number}>).detail;
-      if (typeof detail?.percent === 'number' && detail.percent >= 0) {
-        setDownloadPct(Math.min(100, Math.max(0, detail.percent)));
-      }
-    };
-    const onPermissionNeeded = () => {
-      setUpdateState('permissionNeeded');
-      setUpdateMessage(
-        'Allow "Install unknown apps" for CA Tracker to open the downloaded update installer.'
-      );
-      triggerHaptic('longPress', 20);
-    };
-    const onReady = () => {
-      setUpdateState('ready');
-      setUpdateMessage('Android package installer opened.');
-      triggerHaptic('confirm', 16);
-    };
     const onError = (ev: Event) => {
       const detail = (ev as CustomEvent<{message?: string}>).detail;
       setUpdateState('error');
-      setUpdateMessage(detail?.message || 'Could not download or open the update.');
+      setUpdateMessage(detail?.message || 'Could not open the release link.');
       triggerHaptic('reject', 20);
     };
 
     window.addEventListener('catracker-update-check-result', onCheckResult);
-    window.addEventListener('catracker-update-progress', onProgress);
-    window.addEventListener('catracker-update-permission-needed', onPermissionNeeded);
-    window.addEventListener('catracker-update-ready', onReady);
     window.addEventListener('catracker-update-error', onError);
     return () => {
       window.removeEventListener('catracker-update-check-result', onCheckResult);
-      window.removeEventListener('catracker-update-progress', onProgress);
-      window.removeEventListener('catracker-update-permission-needed', onPermissionNeeded);
-      window.removeEventListener('catracker-update-ready', onReady);
       window.removeEventListener('catracker-update-error', onError);
     };
   }, [nativeVersionCode, nativeVersionName, onUpdateReleaseConfig]);
@@ -316,14 +292,14 @@ export function SettingsScreen({
   const handleDownloadAndInstall = () => {
     if (!remoteRelease?.apkUrl) return;
     triggerHaptic('confirm', 14);
-    if (isNativeAndroid && window.CATrackerBridge?.downloadAndInstallApk) {
-      setDownloadPct(0);
-      setUpdateState('downloading');
-      setUpdateMessage(`Downloading CA Tracker v${remoteRelease.version}...`);
-      window.CATrackerBridge.downloadAndInstallApk(remoteRelease.apkUrl, remoteRelease.version);
+    if (isNativeAndroid && window.CATrackerBridge?.openExternalUrl) {
+      window.CATrackerBridge.openExternalUrl(remoteRelease.apkUrl);
+      setUpdateState('ready');
+      setUpdateMessage(
+        `Opened CA Tracker v${remoteRelease.version} in your browser. Tap the downloaded APK to install.`
+      );
       return;
     }
-    // Browser preview fallback: open direct APK download link
     const a = document.createElement('a');
     a.href = remoteRelease.apkUrl;
     a.download = remoteRelease.apkAsset || `ca-tracker-v${remoteRelease.version}.apk`;
@@ -332,11 +308,6 @@ export function SettingsScreen({
     a.click();
     a.remove();
     setUpdateMessage('APK download started in browser. Open it on Android to install.');
-  };
-
-  const handleOpenInstallPermission = () => {
-    triggerHaptic('tap', 10);
-    window.CATrackerBridge?.openInstallPermissionSettings?.();
   };
 
   const handleFileImport = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -764,32 +735,6 @@ export function SettingsScreen({
                   Download APK
                 </>
               )}
-            </button>
-          </div>
-        )}
-
-        {updateState === 'permissionNeeded' && (
-          <div
-            className="rounded-[20px] p-3.5 space-y-2.5"
-            style={{
-              backgroundColor: 'var(--m3-tertiary-container)',
-              color: 'var(--m3-on-tertiary-container)',
-            }}
-          >
-            <div className="flex items-start gap-2 text-[12px] font-semibold">
-              <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{updateMessage}</span>
-            </div>
-            <button
-              type="button"
-              onClick={handleOpenInstallPermission}
-              className="w-full h-10 rounded-full text-[12px] font-bold press-scale"
-              style={{
-                backgroundColor: 'var(--m3-tertiary)',
-                color: 'var(--m3-on-tertiary)',
-              }}
-            >
-              Allow unknown app installs
             </button>
           </div>
         )}

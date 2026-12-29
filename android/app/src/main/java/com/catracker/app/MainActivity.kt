@@ -23,6 +23,7 @@ import android.os.VibratorManager
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -36,14 +37,11 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
-import java.io.File
-import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -55,10 +53,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingBackupJson: String? = null
-    private var pendingApkFile: File? = null
     private val updateExecutor = Executors.newSingleThreadExecutor()
     private var insetTopDp: Int = 0
     private var insetBottomDp: Int = 0
+    private var lastBarLeftPx: Int = 0
+    private var lastBarTopPx: Int = 0
+    private var lastBarRightPx: Int = 0
+    private var lastBarBottomPx: Int = 0
+    private var fullscreenFocusActive: Boolean = false
+    private var previousInterruptionFilter: Int? = null
+    private var appEnabledDnd: Boolean = false
+    private var lastNotifSignature: String = ""
+    private var lastNotifPostMs: Long = 0L
     private var timerActionReceiverRegistered = false
 
     private val timerActionReceiver = object : BroadcastReceiver() {
@@ -158,7 +164,15 @@ class MainActivity : AppCompatActivity() {
             )
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             val bottomPx = maxOf(bars.bottom, ime.bottom)
-            view.setPadding(bars.left, bars.top, bars.right, bottomPx)
+            lastBarLeftPx = bars.left
+            lastBarTopPx = bars.top
+            lastBarRightPx = bars.right
+            lastBarBottomPx = bottomPx
+            if (fullscreenFocusActive) {
+                view.setPadding(0, 0, 0, 0)
+            } else {
+                view.setPadding(bars.left, bars.top, bars.right, bottomPx)
+            }
 
             insetTopDp = (bars.top / density).toInt()
             insetBottomDp = (bars.bottom / density).toInt()
@@ -257,10 +271,27 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        val apk = pendingApkFile
-        if (apk != null && apk.exists() && canRequestApkInstall()) {
-            pendingApkFile = null
-            launchApkInstaller(apk)
+        // Notify web layer of fresh permission states (DND / Live Updates) when returning from Settings
+        val nm = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager
+        val dndGranted = nm?.isNotificationPolicyAccessGranted ?: false
+        val promotedAllowed = checkCanPostPromotedNotifications()
+        emitUpdateEvent(
+            "catracker-permissions-changed",
+            JSONObject()
+                .put("dndGranted", dndGranted)
+                .put("dndEnabled", isDndCurrentlyActive())
+                .put("promotedAllowed", promotedAllowed)
+        )
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && fullscreenFocusActive) {
+            val controller = WindowInsetsControllerCompat(window, window.decorView)
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            rootContainer.setPadding(0, 0, 0, 0)
         }
     }
 
@@ -293,14 +324,6 @@ class MainActivity : AppCompatActivity() {
         timerActionReceiverRegistered = true
     }
 
-    private fun canRequestApkInstall(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            packageManager.canRequestPackageInstalls()
-        } else {
-            true
-        }
-    }
-
     private fun emitUpdateEvent(eventName: String, detail: JSONObject) {
         val safeJson = detail.toString()
         runOnUiThread {
@@ -313,25 +336,69 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun launchApkInstaller(apkFile: File) {
-        try {
-            val uri = FileProvider.getUriForFile(
-                this,
-                "$packageName.fileprovider",
-                apkFile
-            )
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    private fun checkCanPostPromotedNotifications(): Boolean {
+        val manager = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+        return try {
+            val method = manager.javaClass.getMethod("canPostPromotedNotifications")
+            method.invoke(manager) as? Boolean ?: true
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    private fun isDndCurrentlyActive(): Boolean {
+        val manager = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+        val filter = manager.currentInterruptionFilter
+        return filter == NotificationManager.INTERRUPTION_FILTER_PRIORITY ||
+            filter == NotificationManager.INTERRUPTION_FILTER_ALARMS ||
+            filter == NotificationManager.INTERRUPTION_FILTER_NONE
+    }
+
+    private fun applyFullscreenAndLockScreen(enabled: Boolean, showOverLockScreen: Boolean) {
+        fullscreenFocusActive = enabled
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        if (enabled) {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            rootContainer.setPadding(0, 0, 0, 0)
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val attrs = window.attributes
+                attrs.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                window.attributes = attrs
             }
-            startActivity(intent)
-            emitUpdateEvent("catracker-update-ready", JSONObject().put("launched", true))
-        } catch (e: Exception) {
-            emitUpdateEvent(
-                "catracker-update-error",
-                JSONObject().put("message", e.message ?: "Could not open the Android installer.")
-            )
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+            rootContainer.setPadding(lastBarLeftPx, lastBarTopPx, lastBarRightPx, lastBarBottomPx)
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val attrs = window.attributes
+                attrs.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                window.attributes = attrs
+            }
+        }
+
+        val allowLockOverlay = enabled && showOverLockScreen
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(allowLockOverlay)
+            setTurnScreenOn(allowLockOverlay)
+        } else {
+            @Suppress("DEPRECATION")
+            if (allowLockOverlay) {
+                window.addFlags(
+                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                        WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                window.clearFlags(
+                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                        WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                )
+            }
         }
     }
 
@@ -547,6 +614,89 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun canPostPromotedNotifications(): Boolean = checkCanPostPromotedNotifications()
+
+        @JavascriptInterface
+        fun openPromotedNotificationsSettings() {
+            runOnUiThread {
+                try {
+                    val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                            putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    } else {
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.parse("package:$packageName")
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    }
+                    startActivity(intent)
+                } catch (_: Exception) {
+                    // ignore
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun hasDndPermission(): Boolean {
+            val manager = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+            return manager.isNotificationPolicyAccessGranted
+        }
+
+        @JavascriptInterface
+        fun requestDndPermission() {
+            runOnUiThread {
+                try {
+                    val intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(intent)
+                } catch (_: Exception) {
+                    // ignore
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun isDndEnabled(): Boolean = isDndCurrentlyActive()
+
+        @JavascriptInterface
+        fun setDndEnabled(enabled: Boolean): Boolean {
+            val manager = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+            if (!manager.isNotificationPolicyAccessGranted) return false
+            return try {
+                if (enabled) {
+                    if (!appEnabledDnd) {
+                        previousInterruptionFilter = manager.currentInterruptionFilter
+                    }
+                    manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+                    appEnabledDnd = true
+                    true
+                } else {
+                    if (appEnabledDnd) {
+                        val restore = previousInterruptionFilter ?: NotificationManager.INTERRUPTION_FILTER_ALL
+                        manager.setInterruptionFilter(restore)
+                        appEnabledDnd = false
+                        previousInterruptionFilter = null
+                    } else {
+                        manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+                    }
+                    true
+                }
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun setFocusFullscreenMode(enabled: Boolean, showOverLockScreen: Boolean) {
+            runOnUiThread {
+                applyFullscreenAndLockScreen(enabled, showOverLockScreen)
+            }
+        }
+
+        @JavascriptInterface
         fun updateLiveStudyNotification(
             paperTitle: String,
             subtitle: String,
@@ -560,6 +710,18 @@ class MainActivity : AppCompatActivity() {
         ) {
             if (!hasNotifPermission()) return
             val manager = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return
+
+            // Deduplicate identical updates so Android 16 doesn't throttle or demote our Live Update pill
+            val bucketPct = (progressPct.toInt() / 2) * 2
+            val roundedAnchor = if (isCountdown) targetEndEpochMs / 2000L else startedEpochMs / 2000L
+            val sig = "$paperTitle|$subtitle|$modeLabel|$isRunning|$isCountdown|$roundedAnchor|$bucketPct"
+            val nowMs = System.currentTimeMillis()
+            if (isRunning && sig == lastNotifSignature && nowMs - lastNotifPostMs < 15000L) {
+                return
+            }
+            lastNotifSignature = sig
+            lastNotifPostMs = nowMs
+
             val launchIntent = Intent(this@MainActivity, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
@@ -590,23 +752,28 @@ class MainActivity : AppCompatActivity() {
             )
 
             val accentColor = Color.parseColor("#9A141A")
-            val stateLabel = if (isRunning) "Focusing" else "Paused"
+            val stateLabel = if (isRunning) "Active" else "Paused"
             val pctInt = progressPct.toInt().coerceIn(0, 100)
-            val headline = "${paperTitle.ifBlank { "CA Tracker Focus" }}"
-            val expandedText = buildString {
-                append("$stateLabel · $clockText")
-                if (subtitle.isNotBlank()) append(" — $subtitle")
-                if (isCountdown && pctInt > 0) append("\n$pctInt% of $modeLabel completed")
+            val headline = paperTitle.ifBlank { "CA Tracker Focus" }
+            val modeSummary = "$modeLabel · $stateLabel"
+            val bodyLine = if (subtitle.isBlank()) {
+                if (isCountdown) "$pctInt% complete" else "Elapsed study session"
+            } else {
+                subtitle
             }
 
+            // IMPORTANT for Android 16+ (Pixel 8a) Live Updates promotion:
+            // 1. Must NOT set setColorized(true) — colorized notifications are disqualified from promotion.
+            // 2. Must be ongoing + CATEGORY_PROGRESS / CATEGORY_STOPWATCH + IMPORTANCE_DEFAULT.
+            // 3. Uses native chronometer (descending for Deep Flow, ascending for Stopwatch) so the status-bar pill ticks live!
             val builder = Notification.Builder(this@MainActivity, STUDY_CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_launcher_monochrome)
+                .setSmallIcon(R.drawable.ic_stat_ca)
                 .setContentTitle(headline)
-                .setContentText(if (subtitle.isBlank()) "$stateLabel · $clockText" else "$clockText · $subtitle")
-                .setSubText("$modeLabel · $stateLabel")
+                .setContentText(if (isRunning) bodyLine else "$clockText · $bodyLine")
+                .setSubText(modeSummary)
                 .setColor(accentColor)
-                .setColorized(isRunning)
-                .setCategory(Notification.CATEGORY_STOPWATCH)
+                .setColorized(false)
+                .setCategory(Notification.CATEGORY_PROGRESS)
                 .setOngoing(isRunning)
                 .setOnlyAlertOnce(true)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -614,8 +781,14 @@ class MainActivity : AppCompatActivity() {
                 .setStyle(
                     Notification.BigTextStyle()
                         .setBigContentTitle(headline)
-                        .bigText(expandedText)
-                        .setSummaryText("$modeLabel · $stateLabel")
+                        .bigText(
+                            if (isCountdown) {
+                                "$bodyLine\n$pctInt% of $modeLabel completed"
+                            } else {
+                                "$bodyLine\nOpen-ended stopwatch running"
+                            }
+                        )
+                        .setSummaryText(modeSummary)
                 )
                 .addAction(
                     Notification.Action.Builder(
@@ -624,12 +797,8 @@ class MainActivity : AppCompatActivity() {
                         togglePending
                     ).build()
                 )
-                .addAction(
-                    Notification.Action.Builder(null, "Reset", resetPending).build()
-                )
-                .addAction(
-                    Notification.Action.Builder(null, "Finish", finishPending).build()
-                )
+                .addAction(Notification.Action.Builder(null, "Reset", resetPending).build())
+                .addAction(Notification.Action.Builder(null, "Finish", finishPending).build())
 
             if (isRunning) {
                 builder.setShowWhen(true)
@@ -649,24 +818,37 @@ class MainActivity : AppCompatActivity() {
             if (isCountdown) {
                 builder.setProgress(100, pctInt, false)
             } else {
-                builder.setProgress(60, (progressPct * 0.6f).toInt().coerceIn(0, 60), false)
+                builder.setProgress(0, 0, false)
             }
 
-            // Enable Android 16+ Live Update / Promoted Ongoing chip via safe reflection
+            // Promote to Android 16+ Live Update status-bar chip via both extras and reflection.
+            // Keep chronometer live while running (don't overwrite with frozen shortCriticalText).
+            builder.addExtras(
+                Bundle().apply {
+                    putBoolean("android.requestPromotedOngoing", isRunning)
+                }
+            )
             try {
                 builder.javaClass.getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
                     .invoke(builder, isRunning)
-                builder.javaClass.getMethod("setShortCriticalText", CharSequence::class.java)
-                    .invoke(builder, clockText)
+                if (!isRunning) {
+                    builder.javaClass.getMethod("setShortCriticalText", CharSequence::class.java)
+                        .invoke(builder, clockText)
+                }
             } catch (_: Exception) {
                 // Gracefully skipped on Android 15 and below
             }
 
-            manager.notify(STUDY_NOTIFICATION_ID, builder.build())
+            val notification = builder.build()
+            if (isRunning) {
+                notification.flags = notification.flags or Notification.FLAG_ONGOING_EVENT
+            }
+            manager.notify(STUDY_NOTIFICATION_ID, notification)
         }
 
         @JavascriptInterface
         fun cancelStudyNotification() {
+            lastNotifSignature = ""
             val manager = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return
             manager.cancel(STUDY_NOTIFICATION_ID)
         }
@@ -874,118 +1056,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun downloadAndInstallApk(apkUrl: String, versionName: String) {
-            val trimmedUrl = apkUrl.trim()
-            if (!trimmedUrl.startsWith("https://")) {
-                emitUpdateEvent(
-                    "catracker-update-error",
-                    JSONObject().put("message", "Update URL must use HTTPS.")
-                )
-                return
-            }
-
-            updateExecutor.execute {
+        fun openExternalUrl(url: String) {
+            val trimmed = url.trim()
+            if (!trimmed.startsWith("https://") && !trimmed.startsWith("mailto:")) return
+            runOnUiThread {
                 try {
-                    val updatesDir = File(cacheDir, "updates").apply { mkdirs() }
-                    val safeName = "ca-tracker-${versionName.replace(Regex("[^a-zA-Z0-9._-]"), "_")}.apk"
-                    val outFile = File(updatesDir, safeName)
-                    if (outFile.exists()) outFile.delete()
-
-                    var connection: HttpURLConnection? = null
-                    var currentUrl = trimmedUrl
-                    var redirects = 0
-                    while (redirects < 6) {
-                        val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                            instanceFollowRedirects = true
-                            connectTimeout = 20000
-                            readTimeout = 30000
-                            setRequestProperty("User-Agent", "CATracker-Android/${BuildConfig.VERSION_NAME}")
-                        }
-                        conn.connect()
-                        val code = conn.responseCode
-                        if (code in 300..399) {
-                            val loc = conn.getHeaderField("Location")
-                            conn.disconnect()
-                            if (loc.isNullOrBlank() || !loc.startsWith("https://")) {
-                                throw IllegalStateException("Invalid redirect while downloading APK.")
-                            }
-                            currentUrl = loc
-                            redirects++
-                            continue
-                        }
-                        if (code !in 200..299) {
-                            conn.disconnect()
-                            throw IllegalStateException("Download failed (HTTP $code).")
-                        }
-                        connection = conn
-                        break
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
-
-                    val activeConn = connection
-                        ?: throw IllegalStateException("Too many redirects while downloading APK.")
-
-                    val totalBytes = activeConn.contentLengthLong
-                    var downloaded = 0L
-                    var lastPct = -1
-
-                    activeConn.inputStream.use { input ->
-                        FileOutputStream(outFile).use { output ->
-                            val buf = ByteArray(16 * 1024)
-                            while (true) {
-                                val read = input.read(buf)
-                                if (read == -1) break
-                                output.write(buf, 0, read)
-                                downloaded += read
-                                val pct = if (totalBytes > 0) {
-                                    ((downloaded * 100) / totalBytes).toInt().coerceIn(0, 100)
-                                } else {
-                                    -1
-                                }
-                                if (pct != lastPct && (pct == 100 || pct - lastPct >= 2 || lastPct == -1)) {
-                                    lastPct = pct
-                                    emitUpdateEvent(
-                                        "catracker-update-progress",
-                                        JSONObject()
-                                            .put("percent", pct)
-                                            .put("downloaded", downloaded)
-                                            .put("total", totalBytes)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    activeConn.disconnect()
-
-                    if (outFile.length() < 100_000L) {
-                        outFile.delete()
-                        throw IllegalStateException("Downloaded APK appears incomplete.")
-                    }
-
-                    emitUpdateEvent(
-                        "catracker-update-progress",
-                        JSONObject()
-                            .put("percent", 100)
-                            .put("downloaded", outFile.length())
-                            .put("total", outFile.length())
-                    )
-
-                    if (!canRequestApkInstall()) {
-                        pendingApkFile = outFile
-                        emitUpdateEvent(
-                            "catracker-update-permission-needed",
-                            JSONObject().put("version", versionName)
-                        )
-                        return@execute
-                    }
-
-                    runOnUiThread {
-                        launchApkInstaller(outFile)
-                    }
-                } catch (e: Exception) {
-                    emitUpdateEvent(
-                        "catracker-update-error",
-                        JSONObject().put("message", e.message ?: "APK download failed.")
-                    )
+                    startActivity(intent)
+                } catch (_: Exception) {
+                    // ignore
                 }
             }
         }
@@ -993,7 +1074,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val OFFICIAL_REPO_SLUG = "mustarikul/ca-tracker"
-        private const val STUDY_CHANNEL_ID = "ca_tracker_live_focus_v2"
+        private const val STUDY_CHANNEL_ID = "ca_tracker_live_focus_v3"
         private const val STUDY_NOTIFICATION_ID = 4201
         private const val ACTION_TIMER_TOGGLE = "com.catracker.app.ACTION_TIMER_TOGGLE"
         private const val ACTION_TIMER_RESET = "com.catracker.app.ACTION_TIMER_RESET"

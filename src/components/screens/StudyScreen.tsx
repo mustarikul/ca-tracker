@@ -8,12 +8,16 @@ import {
   Circle,
   Flame,
   Layers,
+  Lock,
+  Maximize2,
+  Moon,
   Pause,
   Pencil,
   Play,
   Plus,
   RotateCcw,
   Save,
+  ShieldCheck,
   Trash2,
   X,
 } from 'lucide-react';
@@ -38,8 +42,8 @@ import {
   ExpressiveProgress,
   M3SegmentedTabs,
   PhoneBottomSheet,
-  WavyProgress,
 } from '../m3/M3Controls';
+import {FullscreenFocusOverlay} from './FullscreenFocusOverlay';
 import {
   M3DatePickerSheet,
   M3DurationPickerSheet,
@@ -75,6 +79,7 @@ interface StudyScreenProps {
     mode?: FocusMode
   ) => number;
   onSetStudyNotificationsEnabled: (enabled: boolean) => void;
+  onSetStudyDndEnabled: (enabled: boolean) => void;
   onAddLog: (entry: Omit<StudyLogEntry, 'id' | 'createdAt'>) => void;
   onUpdateLog: (id: string, patch: Partial<Omit<StudyLogEntry, 'id' | 'createdAt'>>) => void;
   onDeleteLog: (id: string) => void;
@@ -126,6 +131,7 @@ export function StudyScreen({
   onReset,
   onCompleteFocusWithObjectives,
   onSetStudyNotificationsEnabled,
+  onSetStudyDndEnabled,
   onAddLog,
   onUpdateLog,
   onDeleteLog,
@@ -139,12 +145,11 @@ export function StudyScreen({
   const [tickNow, setTickNow] = useState(() => Date.now());
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const autoPromptedRef = useRef<Record<FocusMode, boolean>>({
-    pomodoro: false,
     deepWork: false,
     stopwatch: false,
   });
 
-  // Android POST_NOTIFICATIONS runtime permission state
+  // Android permissions state (Notifications, Live Updates promotion, Do Not Disturb)
   const isNativeAndroid =
     typeof window !== 'undefined' && Boolean(window.CATrackerBridge?.isAndroidApp?.());
   const [notifGranted, setNotifGranted] = useState<boolean>(() => {
@@ -157,6 +162,20 @@ export function StudyScreen({
     }
     return false;
   });
+  const [promotedAllowed, setPromotedAllowed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    if (window.CATrackerBridge?.canPostPromotedNotifications) {
+      return Boolean(window.CATrackerBridge.canPostPromotedNotifications());
+    }
+    return true;
+  });
+  const [dndGranted, setDndGranted] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return Boolean(window.CATrackerBridge?.hasDndPermission?.());
+  });
+  const [fullscreenOpen, setFullscreenOpen] = useState(false);
+  const [showOverLockScreen, setShowOverLockScreen] = useState(true);
+  const [accessSheet, setAccessSheet] = useState<null | 'dnd' | 'liveUpdate' | 'lockScreen'>(null);
 
   // Pickers & sheets for Objective Builder
   const [focusDurOpen, setFocusDurOpen] = useState(false);
@@ -209,7 +228,7 @@ export function StudyScreen({
     return () => clearInterval(id);
   }, []);
 
-  // Listen for native Android notification permission response
+  // Listen for native Android notification, DND, and Live Update permission updates
   useEffect(() => {
     const handler = (ev: Event) => {
       const detail = (ev as CustomEvent<{granted?: boolean}>).detail;
@@ -222,8 +241,20 @@ export function StudyScreen({
         onSetStudyNotificationsEnabled(true);
       }
     };
+    const onPermsChanged = (ev: Event) => {
+      const d = (ev as CustomEvent<{dndGranted?: boolean; promotedAllowed?: boolean}>).detail;
+      if (typeof d?.dndGranted === 'boolean') setDndGranted(d.dndGranted);
+      if (typeof d?.promotedAllowed === 'boolean') setPromotedAllowed(d.promotedAllowed);
+      if (window.CATrackerBridge?.hasNotificationPermission) {
+        setNotifGranted(Boolean(window.CATrackerBridge.hasNotificationPermission()));
+      }
+    };
     window.addEventListener('catracker-notif-permission', handler);
-    return () => window.removeEventListener('catracker-notif-permission', handler);
+    window.addEventListener('catracker-permissions-changed', onPermsChanged);
+    return () => {
+      window.removeEventListener('catracker-notif-permission', handler);
+      window.removeEventListener('catracker-permissions-changed', onPermsChanged);
+    };
   }, [onSetStudyNotificationsEnabled]);
 
   const ft = state.focusTimer;
@@ -339,11 +370,32 @@ export function StudyScreen({
     }
   }, [elapsedMs, ft.mode]);
 
-  // Live Update notification sync inside Android APK
+  // Sync immersive full-screen + call-screen lock-screen overlay mode to native Android
+  useEffect(() => {
+    window.CATrackerBridge?.setFocusFullscreenMode?.(fullscreenOpen, showOverLockScreen);
+    return () => {
+      if (fullscreenOpen) {
+        window.CATrackerBridge?.setFocusFullscreenMode?.(false, false);
+      }
+    };
+  }, [fullscreenOpen, showOverLockScreen]);
+
+  // Sync Android Do Not Disturb with active running timer when user turned the DND pill on
+  const dndActiveForTimer = Boolean(state.studyDndEnabled) && (!isNativeAndroid || dndGranted);
+  useEffect(() => {
+    const bridge = window.CATrackerBridge;
+    if (!bridge?.setDndEnabled || !isNativeAndroid || !dndGranted) return;
+    if (dndActiveForTimer && modeClock.running) {
+      bridge.setDndEnabled(true);
+    } else if (!modeClock.running) {
+      bridge.setDndEnabled(false);
+    }
+  }, [dndActiveForTimer, modeClock.running, isNativeAndroid, dndGranted]);
+
+  // Live Update notification sync inside Android APK (Pixel 8a descending / ascending status-bar pill)
   const notificationsActive = state.studyNotificationsEnabled && (!isNativeAndroid || notifGranted);
   const clockSecKey = Math.floor(displayMs / 1000);
-  const modeLabel =
-    ft.mode === 'pomodoro' ? 'Pomodoro' : ft.mode === 'deepWork' ? 'Deep Flow' : 'Stopwatch';
+  const modeLabel = ft.mode === 'deepWork' ? 'Deep Flow' : 'Stopwatch';
   useEffect(() => {
     const bridge = window.CATrackerBridge;
     if (!bridge?.updateLiveStudyNotification && !bridge?.showStudyNotification) return;
@@ -359,12 +411,13 @@ export function StudyScreen({
               .map((o) => o.label)
               .join(', ')}`
           : KIND_LABEL[ft.kind];
-      const isCountdown = ft.mode !== 'stopwatch';
+      const isCountdown = ft.mode === 'deepWork';
       const nowEpoch = Date.now();
       const targetEndEpochMs = isCountdown ? nowEpoch + Math.max(0, targetMs - elapsedMs) : 0;
-      const startedEpochMs = modeClock.running && modeClock.startedAt
-        ? modeClock.startedAt - modeClock.accumulatedMs
-        : nowEpoch - elapsedMs;
+      const startedEpochMs =
+        modeClock.running && modeClock.startedAt
+          ? modeClock.startedAt - modeClock.accumulatedMs
+          : nowEpoch - elapsedMs;
       try {
         if (bridge.updateLiveStudyNotification) {
           bridge.updateLiveStudyNotification(
@@ -389,9 +442,29 @@ export function StudyScreen({
       } catch {
         // ignore bridge failures
       }
+    } else if (elapsedMs === 0 && !modeClock.running) {
+      bridge.cancelStudyNotification?.();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modeClock.running, clockSecKey, ft.mode, ft.paperId, ft.kind, ft.objectives.length, notificationsActive, activeFocusPaper]);
+
+  const handleToggleDndPill = () => {
+    if (state.studyDndEnabled && (!isNativeAndroid || dndGranted)) {
+      onSetStudyDndEnabled(false);
+      window.CATrackerBridge?.setDndEnabled?.(false);
+      showToast('Do Not Disturb link turned off');
+      return;
+    }
+    if (isNativeAndroid && !dndGranted) {
+      setAccessSheet('dnd');
+      return;
+    }
+    onSetStudyDndEnabled(true);
+    if (isNativeAndroid && modeClock.running) {
+      window.CATrackerBridge?.setDndEnabled?.(true);
+    }
+    showToast('Do Not Disturb turns on while focusing');
+  };
 
   // Listen for native Android notification action buttons (Pause/Resume, Reset, Finish)
   useEffect(() => {
@@ -768,14 +841,9 @@ export function StudyScreen({
           </div>
         ) : (
         <div className="space-y-4">
-          {/* Independent Focus Mode Selector (dot shows any mode running in the background) */}
+          {/* Independent Focus Mode Selector: Deep Flow & Stopwatch only */}
           <M3SegmentedTabs<FocusMode>
             options={[
-              {
-                id: 'pomodoro',
-                label: 'Pomodoro',
-                badgeDot: Boolean(state.focusTimers?.pomodoro?.running && ft.mode !== 'pomodoro'),
-              },
               {
                 id: 'deepWork',
                 label: 'Deep Flow',
@@ -792,9 +860,9 @@ export function StudyScreen({
             variant="primary"
           />
 
-          {/* Calm Material 3 Expressive Timer Hero with Mode-Specific Progress Visuals */}
+          {/* Calm Material 3 Expressive Timer Hero with Full-Screen Expand Icon */}
           <div
-            className="rounded-[32px] px-5 pt-6 pb-5 flex flex-col items-center text-center transition-colors duration-300"
+            className="rounded-[32px] px-5 pt-5 pb-5 flex flex-col items-center text-center transition-colors duration-300"
             style={{
               backgroundColor: modeClock.running
                 ? 'var(--m3-primary-container)'
@@ -804,17 +872,36 @@ export function StudyScreen({
                 : 'var(--m3-on-surface)',
             }}
           >
-            {/* Subtle status line */}
-            <div className="flex items-center gap-2 text-[11.5px] font-bold opacity-80">
-              <span>
-                {modeClock.running
-                  ? `Focusing · ${modeLabel}`
-                  : elapsedMs > 0
-                  ? `Paused · ${modeLabel}`
-                  : modeLabel}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="truncate max-w-[160px]">{activeFocusPaper.shortName}</span>
+            {/* Header row: status text + Full-screen expand button */}
+            <div className="w-full flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-[11.5px] font-bold opacity-80 min-w-0">
+                <span>
+                  {modeClock.running
+                    ? `Focusing · ${modeLabel}`
+                    : elapsedMs > 0
+                    ? `Paused · ${modeLabel}`
+                    : modeLabel}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="truncate">{activeFocusPaper.shortName}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('confirm', 10);
+                  setFullscreenOpen(true);
+                }}
+                aria-label="Open full screen focus mode"
+                className="w-9 h-9 rounded-full flex items-center justify-center press-scale shrink-0"
+                style={{
+                  backgroundColor: modeClock.running
+                    ? 'color-mix(in srgb, var(--m3-surface-container-lowest) 78%, transparent)'
+                    : 'var(--m3-surface-container-high)',
+                  color: 'var(--m3-on-surface)',
+                }}
+              >
+                <Maximize2 className="w-4 h-4" />
+              </button>
             </div>
 
             {/* Oversized crisp tabular digits */}
@@ -824,28 +911,6 @@ export function StudyScreen({
 
             {/* Mode-Specific Thoughtful Progress Visual */}
             <div className="w-full max-w-[290px] mb-4 space-y-1.5">
-              {ft.mode === 'pomodoro' && (
-                <>
-                  {modeClock.running ? (
-                    <WavyProgress
-                      value={focusProgress}
-                      color="var(--m3-primary)"
-                      trackColor="color-mix(in srgb, var(--m3-primary) 20%, transparent)"
-                      height={16}
-                    />
-                  ) : (
-                    <ExpressiveProgress
-                      value={focusProgress}
-                      height={8}
-                      tone="secondary"
-                    />
-                  )}
-                  <div className="flex items-center justify-between text-[10.5px] font-semibold opacity-70 tabular-nums-expressive">
-                    <span>{Math.round(focusProgress)}% complete</span>
-                    <span>{modeClock.targetMinutes}m interval</span>
-                  </div>
-                </>
-              )}
 
               {ft.mode === 'deepWork' && (
                 <>
@@ -1017,70 +1082,89 @@ export function StudyScreen({
               </button>
             </div>
 
-            {/* Expressive Live Update Notification Toggle & Card Preview */}
+            {/* Quick Access Pills: Live Updates & Do Not Disturb */}
             <div className="w-full mt-5 space-y-2.5 text-left">
-              <button
-                type="button"
-                onClick={handleToggleNotifications}
-                className="w-full h-11 px-4 rounded-full text-[12px] font-bold flex items-center justify-between gap-2 press-scale transition-all"
-                style={{
-                  backgroundColor: notificationsActive
-                    ? modeClock.running
-                      ? 'var(--m3-surface-container-lowest)'
-                      : 'var(--m3-primary-container)'
-                    : modeClock.running
-                    ? 'color-mix(in srgb, var(--m3-surface-container-lowest) 55%, transparent)'
-                    : 'var(--m3-surface-container-highest)',
-                  color: notificationsActive
-                    ? 'var(--m3-on-primary-container)'
-                    : 'var(--m3-on-surface-variant)',
-                }}
-              >
-                <span className="flex items-center gap-2">
-                  {notificationsActive ? (
-                    <Bell className="w-4 h-4" />
-                  ) : (
-                    <BellOff className="w-4 h-4" />
-                  )}
-                  <span>
-                    {notificationsActive ? 'Live update notification on' : 'Live update notification off'}
-                  </span>
-                </span>
-                <span
-                  className="w-9 h-5 rounded-full p-0.5 flex items-center transition-colors"
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleToggleNotifications}
+                  className="h-10 px-3 rounded-full text-[11.5px] font-bold flex items-center justify-center gap-1.5 press-scale transition-all whitespace-nowrap"
                   style={{
                     backgroundColor: notificationsActive
-                      ? 'var(--m3-primary)'
-                      : 'color-mix(in srgb, var(--m3-on-surface-variant) 30%, transparent)',
+                      ? modeClock.running
+                        ? 'var(--m3-surface-container-lowest)'
+                        : 'var(--m3-primary-container)'
+                      : modeClock.running
+                      ? 'color-mix(in srgb, var(--m3-surface-container-lowest) 55%, transparent)'
+                      : 'var(--m3-surface-container-highest)',
+                    color: notificationsActive
+                      ? 'var(--m3-on-primary-container)'
+                      : 'var(--m3-on-surface-variant)',
                   }}
                 >
-                  <span
-                    className={`w-4 h-4 rounded-full transition-transform duration-200 ${
-                      notificationsActive ? 'translate-x-4' : 'translate-x-0'
-                    }`}
-                    style={{
-                      backgroundColor: notificationsActive
-                        ? 'var(--m3-on-primary)'
-                        : 'var(--m3-surface-container-lowest)',
-                    }}
-                  />
-                </span>
-              </button>
+                  {notificationsActive ? (
+                    <Bell className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <BellOff className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {notificationsActive ? 'Live chip on' : 'Live chip off'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleToggleDndPill}
+                  className="h-10 px-3 rounded-full text-[11.5px] font-bold flex items-center justify-center gap-1.5 press-scale transition-all whitespace-nowrap"
+                  style={{
+                    backgroundColor: dndActiveForTimer
+                      ? modeClock.running
+                        ? 'var(--m3-surface-container-lowest)'
+                        : 'var(--m3-secondary-container)'
+                      : modeClock.running
+                      ? 'color-mix(in srgb, var(--m3-surface-container-lowest) 55%, transparent)'
+                      : 'var(--m3-surface-container-highest)',
+                    color: dndActiveForTimer
+                      ? 'var(--m3-on-secondary-container)'
+                      : 'var(--m3-on-surface-variant)',
+                  }}
+                >
+                  <Moon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {dndActiveForTimer ? 'DND on focus' : 'DND off'}
+                  </span>
+                </button>
+              </div>
+
+              {isNativeAndroid && notificationsActive && !promotedAllowed && (
+                <button
+                  type="button"
+                  onClick={() => setAccessSheet('liveUpdate')}
+                  className="w-full rounded-[18px] px-3.5 py-2.5 text-left text-[11px] font-semibold flex items-center justify-between gap-2 press-scale"
+                  style={{
+                    backgroundColor: 'var(--m3-tertiary-container)',
+                    color: 'var(--m3-on-tertiary-container)',
+                  }}
+                >
+                  <span>Enable status-bar Live Updates in Android settings</span>
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                </button>
+              )}
 
               {notificationsActive && (
                 <div
                   className="rounded-[24px] p-3.5 space-y-2.5 border transition-all"
                   style={{
                     backgroundColor: modeClock.running
-                      ? 'color-mix(in srgb, var(--m3-surface-container-lowest) 92%, transparent)'
+                      ? 'color-mix(in srgb, var(--m3-surface-container-lowest) 94%, transparent)'
                       : 'var(--m3-surface-container)',
                     borderColor: modeClock.running
-                      ? 'color-mix(in srgb, var(--m3-primary) 28%, transparent)'
+                      ? 'color-mix(in srgb, var(--m3-primary) 26%, transparent)'
                       : 'var(--m3-outline-variant)',
                     color: 'var(--m3-on-surface)',
                   }}
                 >
-                  {/* Status-bar Live Update pill header */}
+                  {/* Pixel 8a Android 16 Status-Bar Live Update Pill preview */}
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <span
@@ -1096,17 +1180,21 @@ export function StudyScreen({
                         className="text-[10.5px] font-bold truncate"
                         style={{color: 'var(--m3-on-surface-variant)'}}
                       >
-                        {modeLabel} · {modeClock.running ? 'Live Update' : elapsedMs > 0 ? 'Paused' : 'Ready'}
+                        {modeLabel} · {ft.mode === 'deepWork' ? 'Counting down ↓' : 'Counting up ↑'}
                       </span>
                     </div>
                     <span
                       className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold font-display tabular-nums-expressive shrink-0"
                       style={{
                         backgroundColor: modeClock.running
-                          ? 'var(--m3-primary)'
+                          ? ft.mode === 'deepWork'
+                            ? 'var(--m3-primary)'
+                            : 'var(--m3-tertiary)'
                           : 'var(--m3-surface-container-highest)',
                         color: modeClock.running
-                          ? 'var(--m3-on-primary)'
+                          ? ft.mode === 'deepWork'
+                            ? 'var(--m3-on-primary)'
+                            : 'var(--m3-on-tertiary)'
                           : 'var(--m3-on-surface)',
                       }}
                     >
@@ -1114,7 +1202,6 @@ export function StudyScreen({
                     </span>
                   </div>
 
-                  {/* Body text */}
                   <div className="min-w-0">
                     <div className="text-[13px] font-bold truncate">{activeFocusPaper.name}</div>
                     <div
@@ -1130,14 +1217,18 @@ export function StudyScreen({
                     </div>
                   </div>
 
-                  {/* Progress strip */}
                   <ExpressiveProgress
                     value={focusProgress}
                     height={5}
-                    tone={modeClock.running ? 'primary' : 'secondary'}
+                    tone={
+                      modeClock.running
+                        ? ft.mode === 'deepWork'
+                          ? 'primary'
+                          : 'secondary'
+                        : 'secondary'
+                    }
                   />
 
-                  {/* Working quick action row matching Android notification actions */}
                   <div className="grid grid-cols-3 gap-1.5 pt-0.5">
                     <button
                       type="button"
@@ -2348,6 +2439,114 @@ export function StudyScreen({
           />
         );
       })()}
+      {/* Full-Screen Immersive Focus Overlay (covers status bar & shows above lock screen) */}
+      {activeFocusPaper && (
+        <FullscreenFocusOverlay
+          open={fullscreenOpen}
+          mode={ft.mode}
+          running={modeClock.running}
+          displayMs={displayMs}
+          elapsedMs={elapsedMs}
+          progressPct={focusProgress}
+          paperName={activeFocusPaper.name}
+          subtitle={
+            ft.objectives.length > 0
+              ? `${ft.objectives.length} objective${ft.objectives.length > 1 ? 's' : ''} selected`
+              : KIND_LABEL[ft.kind]
+          }
+          objectives={ft.objectives}
+          dndActive={dndActiveForTimer && modeClock.running}
+          showOverLockScreen={showOverLockScreen}
+          onToggleLockScreen={() => {
+            triggerHaptic('tap', 8);
+            if (!showOverLockScreen) {
+              setAccessSheet('lockScreen');
+            } else {
+              setShowOverLockScreen(false);
+            }
+          }}
+          onToggleDnd={handleToggleDndPill}
+          onStartPause={() => onStartPause(ft.mode)}
+          onReset={handleResetTimer}
+          onFinish={() => {
+            setFullscreenOpen(false);
+            handleOpenWrapSheet();
+          }}
+          onExit={() => setFullscreenOpen(false)}
+        />
+      )}
+
+      {/* Clear Permission / Access Rationale Bottom Sheet */}
+      <PhoneBottomSheet
+        open={Boolean(accessSheet)}
+        onClose={() => setAccessSheet(null)}
+        title={
+          accessSheet === 'dnd'
+            ? 'Do Not Disturb access'
+            : accessSheet === 'liveUpdate'
+            ? 'Live Update status-bar pill'
+            : 'Show above lock screen'
+        }
+        subtitle="Why CA Tracker requests this access"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setAccessSheet(null)}
+              className="px-4 py-2 text-sm font-medium rounded-full"
+              style={{color: 'var(--m3-primary)'}}
+            >
+              Not now
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('confirm', 12);
+                const target = accessSheet;
+                setAccessSheet(null);
+                if (target === 'dnd') {
+                  onSetStudyDndEnabled(true);
+                  window.CATrackerBridge?.requestDndPermission?.();
+                } else if (target === 'liveUpdate') {
+                  window.CATrackerBridge?.openPromotedNotificationsSettings?.();
+                } else if (target === 'lockScreen') {
+                  setShowOverLockScreen(true);
+                }
+              }}
+              className="px-5 py-2 text-sm font-bold rounded-full press-scale"
+              style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
+            >
+              {accessSheet === 'lockScreen' ? 'Enable' : 'Open settings'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3 py-1">
+          <div
+            className="w-12 h-12 rounded-[18px] flex items-center justify-center"
+            style={{
+              backgroundColor: 'var(--m3-primary-container)',
+              color: 'var(--m3-on-primary-container)',
+            }}
+          >
+            {accessSheet === 'dnd' ? (
+              <Moon className="w-6 h-6" />
+            ) : accessSheet === 'liveUpdate' ? (
+              <Bell className="w-6 h-6" />
+            ) : (
+              <Lock className="w-6 h-6" />
+            )}
+          </div>
+          <p className="text-[13px] leading-relaxed" style={{color: 'var(--m3-on-surface-variant)'}}>
+            {accessSheet === 'dnd' &&
+              'CA Tracker only toggles Android Do Not Disturb while your study focus timer is actively running, then restores your previous sound setting automatically when you pause, reset, or finish. No notification contents are ever read.'}
+            {accessSheet === 'liveUpdate' &&
+              'On Pixel 8a (Android 16+), Live Updates must be enabled in app notification settings so your running Deep Flow countdown (descending) or Stopwatch timer (ascending) appears as a live pill in the status bar.'}
+            {accessSheet === 'lockScreen' &&
+              'This keeps the full-screen focus canvas visible over your lock screen—like an active call screen—so when you wake your phone during a study block you immediately see your remaining time and quote without getting pulled into other apps.'}
+          </p>
+        </div>
+      </PhoneBottomSheet>
     </div>
   );
 }

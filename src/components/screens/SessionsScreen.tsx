@@ -47,7 +47,6 @@ interface SessionsScreenProps {
       name?: string;
       startDate?: string;
       endDate?: string;
-      previousEndDate?: string;
       isUpcoming?: boolean;
     }
   ) => void;
@@ -69,7 +68,7 @@ interface SessionsScreenProps {
     name: string,
     startDate: string,
     isUpcoming?: boolean,
-    extras?: {endDate?: string; previousEndDate?: string}
+    extras?: {endDate?: string}
   ) => string;
   onAddSessionLabel?: (label: string) => void;
   onSetActiveUpcoming: (sessionId: string) => void;
@@ -131,12 +130,11 @@ export function SessionsScreen({
   const [newSessionName, setNewSessionName] = useState('');
   const [newSessionDate, setNewSessionDate] = useState(() => todayISO());
   const [newSessionEndDate, setNewSessionEndDate] = useState('');
-  const [newSessionPrevEndDate, setNewSessionPrevEndDate] = useState('');
   const [newSessionUpcoming, setNewSessionUpcoming] = useState(
     () => !state.sessions.some((s) => s.isUpcoming)
   );
   const [pickingNewSessionField, setPickingNewSessionField] = useState<
-    null | 'start' | 'end' | 'prevEnd'
+    null | 'start' | 'end'
   >(null);
   const [confirmRemoveEntry, setConfirmRemoveEntry] = useState<{
     sessionId: string;
@@ -148,10 +146,9 @@ export function SessionsScreen({
   const [editSessionName, setEditSessionName] = useState('');
   const [editSessionDate, setEditSessionDate] = useState(() => todayISO());
   const [editSessionEndDate, setEditSessionEndDate] = useState('');
-  const [editSessionPrevEndDate, setEditSessionPrevEndDate] = useState('');
   const [editSessionUpcoming, setEditSessionUpcoming] = useState(false);
   const [pickingEditSessionField, setPickingEditSessionField] = useState<
-    null | 'start' | 'end' | 'prevEnd'
+    null | 'start' | 'end'
   >(null);
   const [failureDrafts, setFailureDrafts] = useState<Record<string, string>>({});
   const [confirmDeletePoint, setConfirmDeletePoint] = useState<{
@@ -489,7 +486,6 @@ export function SessionsScreen({
                   setEditSessionName(viewedSession.name);
                   setEditSessionDate(viewedSession.startDate);
                   setEditSessionEndDate(viewedSession.endDate || '');
-                  setEditSessionPrevEndDate(viewedSession.previousEndDate || '');
                   setEditSessionUpcoming(viewedSession.isUpcoming);
                 }}
                 className="h-10 px-3.5 rounded-full text-[12px] font-semibold flex items-center gap-1.5 press-scale"
@@ -1518,13 +1514,11 @@ export function SessionsScreen({
                     newSessionUpcoming,
                     {
                       endDate: newSessionEndDate || undefined,
-                      previousEndDate: newSessionPrevEndDate || undefined,
                     }
                   );
                   setSelectedSessionId(id);
                   setNewSessionName('');
                   setNewSessionEndDate('');
-                  setNewSessionPrevEndDate('');
                   setNewSessionOpen(false);
                 }
               }}
@@ -1573,19 +1567,6 @@ export function SessionsScreen({
               </span>
             </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setPickingNewSessionField('prevEnd')}
-            className="w-full text-left p-3.5 rounded-[20px] press-scale"
-            style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
-          >
-            <span className="text-[10.5px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
-              Previous session end date (liquid bar start)
-            </span>
-            <span className="text-[13px] font-bold tabular-nums-expressive">
-              {newSessionPrevEndDate ? formatDisplayDate(newSessionPrevEndDate) : 'Optional'}
-            </span>
-          </button>
           <button
             type="button"
             onClick={() => {
@@ -1664,16 +1645,8 @@ export function SessionsScreen({
         onConfirm={(iso) => setNewSessionEndDate(iso)}
         onClear={() => setNewSessionEndDate('')}
       />
-      <M3DatePickerSheet
-        open={pickingNewSessionField === 'prevEnd'}
-        onClose={() => setPickingNewSessionField(null)}
-        title="Previous session end date"
-        value={newSessionPrevEndDate || todayISO()}
-        onConfirm={(iso) => setNewSessionPrevEndDate(iso)}
-        onClear={() => setNewSessionPrevEndDate('')}
-      />
 
-      {/* Edit Existing Session Sheet (rename + start/end/previousEnd dates + active upcoming) */}
+      {/* Edit Existing Session Sheet (rename + start/end dates + active upcoming) */}
       <PhoneBottomSheet
         open={Boolean(editingSessionId)}
         onClose={() => setEditingSessionId(null)}
@@ -1698,7 +1671,6 @@ export function SessionsScreen({
                     name: editSessionName.trim(),
                     startDate: editSessionDate,
                     endDate: editSessionEndDate,
-                    previousEndDate: editSessionPrevEndDate,
                     isUpcoming: editSessionUpcoming,
                   });
                   setEditingSessionId(null);
@@ -1749,19 +1721,6 @@ export function SessionsScreen({
               </span>
             </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setPickingEditSessionField('prevEnd')}
-            className="w-full text-left p-3.5 rounded-[20px] press-scale"
-            style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
-          >
-            <span className="text-[10.5px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
-              Previous session end date (liquid bar start)
-            </span>
-            <span className="text-[13px] font-bold tabular-nums-expressive">
-              {editSessionPrevEndDate ? formatDisplayDate(editSessionPrevEndDate) : 'Optional'}
-            </span>
-          </button>
           <button
             type="button"
             onClick={() => {
@@ -1818,14 +1777,6 @@ export function SessionsScreen({
         value={editSessionEndDate || editSessionDate}
         onConfirm={(iso) => setEditSessionEndDate(iso)}
         onClear={() => setEditSessionEndDate('')}
-      />
-      <M3DatePickerSheet
-        open={pickingEditSessionField === 'prevEnd'}
-        onClose={() => setPickingEditSessionField(null)}
-        title="Previous session end date"
-        value={editSessionPrevEndDate || todayISO()}
-        onConfirm={(iso) => setEditSessionPrevEndDate(iso)}
-        onClear={() => setEditSessionPrevEndDate('')}
       />
 
       <M3ConfirmDialog

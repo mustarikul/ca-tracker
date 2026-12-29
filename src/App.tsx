@@ -15,6 +15,7 @@ import {SessionsScreen} from './components/screens/SessionsScreen';
 import {SettingsScreen} from './components/screens/SettingsScreen';
 import {StudyScreen} from './components/screens/StudyScreen';
 import {WidgetsShowcase} from './components/widgets/WidgetsShowcase';
+import {AvailableUpdateInfo, UpdatePromptModal} from './components/m3/UpdatePromptModal';
 import {PAPER_BY_ID} from './data/icabCurriculum';
 import {useTrackerStore} from './store/useTrackerStore';
 import {AppTab, PaperLevel} from './types/icab';
@@ -42,10 +43,118 @@ export default function App() {
   const [sessionsInitialTab, setSessionsInitialTab] = useState<
     'upcoming' | 'results' | 'failures' | undefined
   >(undefined);
+  const [availableUpdate, setAvailableUpdate] = useState<AvailableUpdateInfo | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
   const needsOnboarding = !store.state.articleship.hasCompletedOnboarding;
 
   const isNativeAndroid =
     typeof window !== 'undefined' && Boolean(window.CATrackerBridge?.isAndroidApp?.());
+  const currentVersionName =
+    (isNativeAndroid && window.CATrackerBridge?.getAppVersionName?.()) ||
+    store.state.releaseConfig.currentVersion;
+  const currentVersionCode =
+    (isNativeAndroid && Number(window.CATrackerBridge?.getAppVersionCode?.())) || 0;
+
+  // Automatically check https://github.com/mustarikul/ca-tracker for updates on app open
+  useEffect(() => {
+    if (needsOnboarding) return;
+    const compareSemver = (a: string, b: string) => {
+      const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+      const pb = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+      const len = Math.max(pa.length, pb.length, 3);
+      for (let i = 0; i < len; i++) {
+        const da = pa[i] ?? 0;
+        const db = pb[i] ?? 0;
+        if (da !== db) return da > db ? 1 : -1;
+      }
+      return 0;
+    };
+
+    const handleRelease = (info: AvailableUpdateInfo) => {
+      const isNewer =
+        currentVersionCode > 0 && info.versionCode > 0
+          ? info.versionCode > currentVersionCode
+          : compareSemver(info.version, currentVersionName) > 0;
+      if (isNewer && info.apkUrl) {
+        setAvailableUpdate(info);
+        triggerHaptic('confirm', 14);
+      }
+    };
+
+    const onNativeResult = (ev: Event) => {
+      const d = (ev as CustomEvent<AvailableUpdateInfo & {ok?: boolean}>).detail;
+      if (d?.ok && d.version && d.apkUrl) {
+        handleRelease({
+          version: d.version,
+          versionCode: Number(d.versionCode) || 0,
+          apkAsset: d.apkAsset,
+          apkUrl: d.apkUrl,
+          releaseNotes: d.releaseNotes,
+        });
+      }
+    };
+
+    if (isNativeAndroid && window.CATrackerBridge?.fetchReleaseMetadata) {
+      window.addEventListener('catracker-update-check-result', onNativeResult);
+      const timer = setTimeout(() => {
+        window.CATrackerBridge?.fetchReleaseMetadata?.('mustarikul/ca-tracker');
+      }, 900);
+      return () => {
+        clearTimeout(timer);
+        window.removeEventListener('catracker-update-check-result', onNativeResult);
+      };
+    }
+
+    // Browser preview check via CORS-enabled GitHub REST API
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          'https://api.github.com/repos/mustarikul/ca-tracker/releases/latest',
+          {headers: {Accept: 'application/vnd.github+json'}, cache: 'no-store'}
+        );
+        if (!res.ok || cancelled) return;
+        const rel = (await res.json()) as {
+          tag_name?: string;
+          body?: string;
+          assets?: {name?: string; browser_download_url?: string}[];
+        };
+        const tag = (rel.tag_name || '').replace(/^v/i, '').trim();
+        const apkAsset = rel.assets?.find((a) => a.name?.toLowerCase().endsWith('.apk'));
+        const apkUrl = apkAsset?.browser_download_url || '';
+        if (!cancelled && tag && apkUrl) {
+          handleRelease({
+            version: tag,
+            versionCode: 0,
+            apkAsset: apkAsset?.name,
+            apkUrl,
+            releaseNotes: rel.body || '',
+          });
+        }
+      } catch {
+        // silent fail when offline
+      }
+    }, 1200);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [needsOnboarding, isNativeAndroid, currentVersionCode, currentVersionName]);
+
+  const handleInstallPromptUpdate = (upd: AvailableUpdateInfo) => {
+    setUpdateDismissed(true);
+    if (isNativeAndroid && window.CATrackerBridge?.openExternalUrl) {
+      window.CATrackerBridge.openExternalUrl(upd.apkUrl);
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = upd.apkUrl;
+    a.download = upd.apkAsset || `ca-tracker-v${upd.version}.apk`;
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
 
   // Global Android hardware/gesture Back handler:
   // 1. Pop top open sheet, picker, confirm dialog, or onboarding step
@@ -192,6 +301,7 @@ export default function App() {
           onReset={store.resetFocusTimer}
           onCompleteFocusWithObjectives={store.completeFocusSessionWithObjectives}
           onSetStudyNotificationsEnabled={store.setStudyNotificationsEnabled}
+          onSetStudyDndEnabled={store.setStudyDndEnabled}
           onAddLog={store.addStudyLog}
           onUpdateLog={store.updateStudyLog}
           onDeleteLog={store.deleteStudyLog}
@@ -273,6 +383,13 @@ export default function App() {
             </nav>
           </div>
         )}
+
+        <UpdatePromptModal
+          currentVersion={currentVersionName}
+          update={updateDismissed ? null : availableUpdate}
+          onDismiss={() => setUpdateDismissed(true)}
+          onInstall={handleInstallPromptUpdate}
+        />
       </div>
     );
   }
@@ -365,6 +482,13 @@ export default function App() {
           </div>
         </div>
       </main>
+
+      <UpdatePromptModal
+        currentVersion={currentVersionName}
+        update={updateDismissed ? null : availableUpdate}
+        onDismiss={() => setUpdateDismissed(true)}
+        onInstall={handleInstallPromptUpdate}
+      />
     </div>
   );
 }

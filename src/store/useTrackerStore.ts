@@ -31,6 +31,13 @@ declare global {
       haptic?: (kind: 'tap' | 'longPress' | 'confirm' | 'reject') => void;
       hasNotificationPermission?: () => boolean;
       requestNotificationPermission?: () => void;
+      canPostPromotedNotifications?: () => boolean;
+      openPromotedNotificationsSettings?: () => void;
+      hasDndPermission?: () => boolean;
+      requestDndPermission?: () => void;
+      setDndEnabled?: (enabled: boolean) => boolean;
+      isDndEnabled?: () => boolean;
+      setFocusFullscreenMode?: (enabled: boolean, showOverLockScreen: boolean) => void;
       showStudyNotification?: (
         title: string,
         body: string,
@@ -62,10 +69,8 @@ declare global {
       ) => void;
       getAppVersionName?: () => string;
       getAppVersionCode?: () => number;
-      canInstallApks?: () => boolean;
-      openInstallPermissionSettings?: () => void;
       fetchReleaseMetadata?: (repoSlug: string) => void;
-      downloadAndInstallApk?: (apkUrl: string, versionName: string) => void;
+      openExternalUrl?: (url: string) => void;
     };
   }
 }
@@ -183,8 +188,8 @@ export function createInitialSeedState(): TrackerState {
     additionalMaterials: [],
     focusTimer: {
       running: false,
-      mode: 'pomodoro',
-      targetMinutes: 25,
+      mode: 'deepWork',
+      targetMinutes: 50,
       startedAt: null,
       accumulatedMs: 0,
       paperId: '',
@@ -196,13 +201,6 @@ export function createInitialSeedState(): TrackerState {
       isBreak: false,
     },
     focusTimers: {
-      pomodoro: {
-        running: false,
-        targetMinutes: 25,
-        startedAt: null,
-        accumulatedMs: 0,
-        isBreak: false,
-      },
       deepWork: {
         running: false,
         targetMinutes: 50,
@@ -219,6 +217,7 @@ export function createInitialSeedState(): TrackerState {
       },
     },
     studyNotificationsEnabled: true,
+    studyDndEnabled: false,
     themeMode: 'system',
     colorPalette: 'ca',
     hapticsEnabled: true,
@@ -281,16 +280,28 @@ export function migrateState(raw: unknown): TrackerState {
     additionalMaterials: Array.isArray(candidate.additionalMaterials)
       ? candidate.additionalMaterials
       : [],
-    focusTimer: {
-      ...base.focusTimer,
-      ...(candidate.focusTimer || {}),
-      objectives: Array.isArray(candidate.focusTimer?.objectives)
-        ? candidate.focusTimer.objectives
-        : [],
-    },
+    focusTimer: (() => {
+      const legacy = candidate.focusTimer as (typeof base.focusTimer & {mode?: string}) | undefined;
+      const normalizedMode: FocusMode =
+        legacy?.mode === 'stopwatch' ? 'stopwatch' : 'deepWork';
+      return {
+        ...base.focusTimer,
+        ...(legacy || {}),
+        mode: normalizedMode,
+        targetMinutes:
+          normalizedMode === 'stopwatch'
+            ? 0
+            : typeof legacy?.targetMinutes === 'number' && legacy.targetMinutes > 0
+            ? legacy.targetMinutes
+            : 50,
+        objectives: Array.isArray(legacy?.objectives) ? legacy.objectives : [],
+      };
+    })(),
     focusTimers: (() => {
-      const legacy = candidate.focusTimer;
-      const incoming = candidate.focusTimers;
+      const legacy = candidate.focusTimer as (typeof base.focusTimer & {mode?: string}) | undefined;
+      const incoming = candidate.focusTimers as
+        | Partial<Record<string, FocusModeClock>>
+        | undefined;
       const seedMode = (mode: FocusMode, defaultTarget: number): FocusModeClock => {
         const fromMap = incoming?.[mode];
         if (fromMap && typeof fromMap === 'object') {
@@ -305,7 +316,10 @@ export function migrateState(raw: unknown): TrackerState {
             isBreak: Boolean(fromMap.isBreak),
           };
         }
-        if (legacy && legacy.mode === mode) {
+        if (
+          legacy &&
+          (legacy.mode === mode || (mode === 'deepWork' && String(legacy.mode) === 'pomodoro'))
+        ) {
           return {
             running: Boolean(legacy.running),
             targetMinutes:
@@ -320,7 +334,6 @@ export function migrateState(raw: unknown): TrackerState {
         return {...base.focusTimers[mode]};
       };
       return {
-        pomodoro: seedMode('pomodoro', 25),
         deepWork: seedMode('deepWork', 50),
         stopwatch: seedMode('stopwatch', 0),
       };
@@ -329,6 +342,7 @@ export function migrateState(raw: unknown): TrackerState {
       typeof candidate.studyNotificationsEnabled === 'boolean'
         ? candidate.studyNotificationsEnabled
         : true,
+    studyDndEnabled: Boolean(candidate.studyDndEnabled),
     themeMode:
       candidate.themeMode === 'light' ||
       candidate.themeMode === 'dark' ||
@@ -998,7 +1012,6 @@ export function useTrackerStore() {
         name?: string;
         startDate?: string;
         endDate?: string;
-        previousEndDate?: string;
         isUpcoming?: boolean;
       }
     ) => {
@@ -1025,10 +1038,6 @@ export function useTrackerStore() {
                 name: nextName,
                 startDate: nextDate,
                 endDate: patch.endDate !== undefined ? patch.endDate || undefined : s.endDate,
-                previousEndDate:
-                  patch.previousEndDate !== undefined
-                    ? patch.previousEndDate || undefined
-                    : s.previousEndDate,
                 isUpcoming: nextUpcoming,
                 isCompleted: !nextUpcoming,
               };
@@ -1156,7 +1165,7 @@ export function useTrackerStore() {
       name: string,
       startDate: string,
       isUpcoming = false,
-      extras?: {endDate?: string; previousEndDate?: string}
+      extras?: {endDate?: string}
     ) => {
       const id = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`;
       triggerHaptic('confirm', 12);
@@ -1173,7 +1182,6 @@ export function useTrackerStore() {
               name,
               startDate,
               endDate: extras?.endDate || undefined,
-              previousEndDate: extras?.previousEndDate || undefined,
               isUpcoming,
               isCompleted: !isUpcoming,
               entries: [],
@@ -1717,6 +1725,14 @@ export function useTrackerStore() {
     [update]
   );
 
+  const setStudyDndEnabled = useCallback(
+    (enabled: boolean) => {
+      triggerHaptic('tap', 10);
+      update((prev) => ({...prev, studyDndEnabled: enabled}));
+    },
+    [update]
+  );
+
   // Settings
   const setThemeMode = useCallback(
     (themeMode: ThemeMode) => {
@@ -1840,6 +1856,7 @@ export function useTrackerStore() {
     saveAndResetFocusTimer,
     completeFocusSessionWithObjectives,
     setStudyNotificationsEnabled,
+    setStudyDndEnabled,
     setThemeMode,
     setColorPalette,
     updateReleaseConfig,

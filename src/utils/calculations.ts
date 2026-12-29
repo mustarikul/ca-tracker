@@ -488,27 +488,3 @@ export function hasSessionEnded(
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
   return today.getTime() > anchor.getTime();
 }
-
-/**
- * Liquid progress window from previous session end date -> upcoming session start date.
- */
-export function getSessionWindowProgress(
-  previousEndDate: string | undefined,
-  startDate: string,
-  now = new Date()
-): {hasWindow: boolean; pct: number; elapsedDays: number; totalDays: number} {
-  if (!previousEndDate || !startDate) {
-    return {hasWindow: false, pct: 0, elapsedDays: 0, totalDays: 0};
-  }
-  const prevEnd = parseLocalDate(previousEndDate);
-  const start = parseLocalDate(startDate);
-  const totalMs = start.getTime() - prevEnd.getTime();
-  if (totalMs <= 0) {
-    return {hasWindow: false, pct: 0, elapsedDays: 0, totalDays: 0};
-  }
-  const elapsedMs = Math.max(0, Math.min(totalMs, now.getTime() - prevEnd.getTime()));
-  const totalDays = Math.max(1, Math.round(totalMs / MS_PER_DAY));
-  const elapsedDays = Math.max(0, Math.min(totalDays, Math.round(elapsedMs / MS_PER_DAY)));
-  const pct = Math.min(100, Math.max(0, (elapsedMs / totalMs) * 100));
-  return {hasWindow: true, pct, elapsedDays, totalDays};
-}

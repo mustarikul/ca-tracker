@@ -21,7 +21,6 @@ import {
   formatDisplayDate,
   formatDurationCompact,
   formatShortDate,
-  getSessionWindowProgress,
   getUpcomingSessionCountdown,
   hasSessionEnded,
   todayISO,
@@ -44,7 +43,7 @@ interface JourneyScreenProps {
   onUpdateSessionDate: (sessionId: string, startDate: string) => void;
   onUpdateSession: (
     sessionId: string,
-    patch: {name?: string; startDate?: string; endDate?: string; previousEndDate?: string; isUpcoming?: boolean}
+    patch: {name?: string; startDate?: string; endDate?: string; isUpcoming?: boolean}
   ) => void;
   onOpenSessionsResults: () => void;
 }
@@ -66,7 +65,7 @@ export function JourneyScreen({
   const [startDraft, setStartDraft] = useState(state.articleship.startDate);
   const [endDraft, setEndDraft] = useState(state.articleship.endDate);
   const [pickingDate, setPickingDate] = useState<
-    null | 'artStart' | 'artEnd' | 'session' | 'sessionEnd' | 'prevSessionEnd'
+    null | 'artStart' | 'artEnd' | 'session' | 'sessionEnd'
   >(null);
   const [profileSheetOpen, setProfileSheetOpen] = useState(false);
   const [regCopied, setRegCopied] = useState(false);
@@ -93,9 +92,6 @@ export function JourneyScreen({
     ? getUpcomingSessionCountdown(upcomingSession.startDate, now)
     : null;
   const upcomingEnded = upcomingSession ? hasSessionEnded(upcomingSession, now) : false;
-  const sessionWindow = upcomingSession
-    ? getSessionWindowProgress(upcomingSession.previousEndDate, upcomingSession.startDate, now)
-    : {hasWindow: false, pct: 0, elapsedDays: 0, totalDays: 0};
 
   const sortedUpcomingEntries = upcomingSession
     ? [...upcomingSession.entries].sort((a, b) => comparePapersByLevelAndOrder(a.paperId, b.paperId))
@@ -587,76 +583,34 @@ export function JourneyScreen({
             </button>
           )}
 
-          {/* Liquid Wavy Prep Window Bar: previous session end date -> current session start date */}
+          {/* Optional session end date row (controls when "Tap to log result" appears) */}
           <div
-            className="rounded-[22px] p-3.5 space-y-2"
+            className="rounded-[20px] px-3.5 py-2.5 flex items-center justify-between text-[11.5px]"
             style={{
               backgroundColor: upcomingEnded
                 ? 'rgba(255,255,255,0.34)'
                 : 'var(--m3-surface-container-high)',
             }}
           >
-            <div className="flex items-center justify-between gap-2 text-[11px] font-semibold tabular-nums-expressive">
-              <span className="opacity-75">
-                {sessionWindow.hasWindow
-                  ? `${Math.round(sessionWindow.pct)}% of prep window elapsed`
-                  : 'Prep window liquid tracker'}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('tap', 8);
-                  setPickingDate('prevSessionEnd');
-                }}
-                className="font-bold underline-offset-2 hover:underline"
-                style={{color: 'var(--m3-primary)'}}
-              >
-                {upcomingSession.previousEndDate ? 'Edit prev. end' : 'Set prev. end'}
-              </button>
-            </div>
-
-            {sessionWindow.hasWindow ? (
-              <>
-                <WavyProgress
-                  value={sessionWindow.pct}
-                  color={upcomingEnded ? 'var(--m3-tertiary)' : 'var(--m3-primary)'}
-                  trackColor="var(--m3-surface-container-highest)"
-                  height={18}
-                />
-                <div className="flex items-center justify-between text-[10.5px] font-semibold opacity-75 tabular-nums-expressive">
-                  <span>{formatShortDate(upcomingSession.previousEndDate!)}</span>
-                  <span>
-                    {sessionWindow.elapsedDays} / {sessionWindow.totalDays} days
-                  </span>
-                  <span>{formatShortDate(upcomingSession.startDate)}</span>
-                </div>
-              </>
-            ) : (
-              <p className="text-[11.5px] opacity-75 leading-snug">
-                Set the previous session end date to animate your liquid countdown bar from that day
-                to {formatDisplayDate(upcomingSession.startDate)}.
-              </p>
-            )}
-
-            <div className="flex items-center justify-between text-[10.5px] pt-1 border-t border-black/5 dark:border-white/5">
-              <span className="opacity-70 tabular-nums-expressive">
-                Session end:{' '}
+            <span className="opacity-75 tabular-nums-expressive">
+              Session end:{' '}
+              <strong className="font-semibold opacity-100">
                 {upcomingSession.endDate
                   ? formatDisplayDate(upcomingSession.endDate)
                   : 'Not set'}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('tap', 8);
-                  setPickingDate('sessionEnd');
-                }}
-                className="font-bold"
-                style={{color: 'var(--m3-primary)'}}
-              >
-                {upcomingSession.endDate ? 'Edit end' : 'Set end'}
-              </button>
-            </div>
+              </strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('tap', 8);
+                setPickingDate('sessionEnd');
+              }}
+              className="font-bold press-scale"
+              style={{color: 'var(--m3-primary)'}}
+            >
+              {upcomingSession.endDate ? 'Edit end' : 'Set end'}
+            </button>
           </div>
 
           <div className="space-y-2.5 pt-0.5">
@@ -1084,18 +1038,6 @@ export function JourneyScreen({
         }
         onClear={() =>
           upcomingSession && onUpdateSession(upcomingSession.id, {endDate: ''})
-        }
-      />
-      <M3DatePickerSheet
-        open={pickingDate === 'prevSessionEnd'}
-        onClose={() => setPickingDate(null)}
-        title="Previous session end date"
-        value={upcomingSession?.previousEndDate || todayISO()}
-        onConfirm={(iso) =>
-          upcomingSession && onUpdateSession(upcomingSession.id, {previousEndDate: iso})
-        }
-        onClear={() =>
-          upcomingSession && onUpdateSession(upcomingSession.id, {previousEndDate: ''})
         }
       />
 

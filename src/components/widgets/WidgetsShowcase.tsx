@@ -326,11 +326,7 @@ export function WidgetsShowcase({
                 {activePaper?.name || 'Pick a paper to focus'}
               </button>
               <div className="text-[11px] opacity-80">
-                {ft.mode === 'pomodoro'
-                  ? 'Pomodoro'
-                  : ft.mode === 'deepWork'
-                  ? 'Deep Flow'
-                  : 'Stopwatch'}{' '}
+                {ft.mode === 'deepWork' ? 'Deep Flow' : 'Stopwatch'}{' '}
                 · keeps running when locked
               </div>
             </div>

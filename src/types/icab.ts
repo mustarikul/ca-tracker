@@ -96,8 +96,6 @@ export interface ExamSessionRecord {
   startDate: string;
   /** Session end date (YYYY-MM-DD) — used to know when to show "Tap to log result" */
   endDate?: string;
-  /** Previous session end date (YYYY-MM-DD) — start anchor for the liquid prep progress bar */
-  previousEndDate?: string;
   isUpcoming: boolean;
   isCompleted: boolean;
   entries: SessionPaperEntry[];
@@ -146,7 +144,7 @@ export interface StudyLogEntry {
   createdAt: string;
 }
 
-export type FocusMode = 'pomodoro' | 'deepWork' | 'stopwatch';
+export type FocusMode = 'deepWork' | 'stopwatch';
 
 export interface FocusModeClock {
   running: boolean;
@@ -217,10 +215,12 @@ export interface TrackerState {
   additionalMaterials: AdditionalMaterial[];
   /** Active focus timer mirrored for widgets, status bar & notifications */
   focusTimer: FocusTimerState;
-  /** Independent running clock state per focus method (pomodoro / deepWork / stopwatch) */
+  /** Independent running clock state per focus method (deepWork / stopwatch) */
   focusTimers: Record<FocusMode, FocusModeClock>;
   /** Live study timer lock-screen notifications preference */
   studyNotificationsEnabled: boolean;
+  /** Automatically enable Android Do Not Disturb while a focus timer is running */
+  studyDndEnabled?: boolean;
   /** Theme & interaction preferences (motion is always Expressive) */
   themeMode: ThemeMode;
   colorPalette: ColorPalette;
