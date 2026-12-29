@@ -16,6 +16,7 @@ import {
   Plus,
   RotateCcw,
   Save,
+  Search,
   Trash2,
   X,
 } from 'lucide-react';
@@ -61,6 +62,8 @@ import {
   M3SelectSheet,
 } from '../m3/M3Pickers';
 import {M3TargetHoursSheet} from '../m3/M3TargetHoursSheet';
+import {M3EmptyState} from '../m3/M3EmptyState';
+import {StudyRhythmCard} from '../m3/StudyRhythmCard';
 
 interface StudyScreenProps {
   state: TrackerState;
@@ -542,6 +545,39 @@ export function StudyScreen({
     const totalMins = state.studyLogs.reduce((sum, l) => sum + l.durationMinutes, 0);
     return {todayMins, weekMins, totalMins};
   }, [state.studyLogs, todayStr]);
+
+  // Search & paper filter state for Logs tab
+  const [logSearch, setLogSearch] = useState('');
+  const [logPaperFilter, setLogPaperFilter] = useState<string>('all');
+
+  const loggedPaperChips = useMemo(() => {
+    const ids = new Set<string>();
+    for (const log of state.studyLogs) ids.add(log.paperId);
+    return Array.from(ids)
+      .map((id) => ({id, label: PAPER_BY_ID[id]?.shortName || id}))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [state.studyLogs]);
+
+  const filteredLogs = useMemo(() => {
+    const q = logSearch.trim().toLowerCase();
+    return state.studyLogs.filter((log) => {
+      if (logPaperFilter !== 'all' && log.paperId !== logPaperFilter) return false;
+      if (!q) return true;
+      const paper = PAPER_BY_ID[log.paperId];
+      const hay = [
+        paper?.name || '',
+        paper?.shortName || '',
+        log.note || '',
+        log.pastPaperSession || '',
+        log.chapterNo ? `ch ${log.chapterNo} chapter ${log.chapterNo}` : '',
+        log.date,
+        ...(log.objectives?.map((o) => o.label) || []),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [state.studyLogs, logSearch, logPaperFilter]);
 
   const upcoming = state.sessions.find((s) => s.isUpcoming);
 
@@ -1271,6 +1307,9 @@ export function StudyScreen({
             </div>
           </div>
 
+          {/* Interactive 7-day study rhythm chart & streak */}
+          <StudyRhythmCard logs={state.studyLogs} />
+
           {upcoming && upcoming.entries.length > 0 && (
             <div
               className="rounded-[26px] p-4 space-y-2.5"
@@ -1332,40 +1371,119 @@ export function StudyScreen({
           )}
 
           {state.studyLogs.length === 0 ? (
-            <div
-              className="rounded-[28px] p-7 text-center space-y-3"
-              style={{backgroundColor: 'var(--m3-surface-container-low)'}}
-            >
-              <div
-                className="w-12 h-12 rounded-[18px] flex items-center justify-center mx-auto"
-                style={{
-                  backgroundColor: 'var(--m3-primary-container)',
-                  color: 'var(--m3-on-primary-container)',
-                }}
-              >
-                <Flame className="w-6 h-6" />
-              </div>
-              <div className="space-y-1">
-                <div className="text-[15px] font-bold font-display">No study logs yet</div>
-                <p
-                  className="text-[12px] leading-relaxed"
-                  style={{color: 'var(--m3-on-surface-variant)'}}
-                >
-                  Complete a focus session or log study time manually to connect sessions with your papers.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={openNewManualLog}
-                className="h-10 px-5 rounded-full text-[12.5px] font-bold press-scale"
-                style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
-              >
-                Log first session
-              </button>
-            </div>
+            <M3EmptyState
+              icon={<Flame className="w-6 h-6" />}
+              title="No study logs yet"
+              description="Complete a focus session or log study time manually to connect sessions with your papers."
+              actionLabel="Log first session"
+              actionIcon={<Plus className="w-4 h-4" />}
+              onAction={openNewManualLog}
+            />
           ) : (
             <div className="space-y-2.5">
-              {state.studyLogs.map((log) => {
+              {/* Search & paper filter bar */}
+              <div className="space-y-2 pt-0.5">
+                <div
+                  className="relative flex items-center h-11 rounded-full px-3.5 gap-2"
+                  style={{backgroundColor: 'var(--m3-surface-container-low)'}}
+                >
+                  <Search
+                    className="w-4 h-4 shrink-0 opacity-60"
+                    style={{color: 'var(--m3-on-surface-variant)'}}
+                  />
+                  <input
+                    type="search"
+                    value={logSearch}
+                    onChange={(e) => setLogSearch(e.target.value)}
+                    placeholder="Search notes, chapters, papers..."
+                    aria-label="Search study logs"
+                    className="flex-1 bg-transparent text-[13px] outline-none placeholder:opacity-60 min-w-0"
+                    style={{color: 'var(--m3-on-surface)'}}
+                  />
+                  {logSearch && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('tap', 6);
+                        setLogSearch('');
+                      }}
+                      aria-label="Clear search"
+                      className="w-6 h-6 rounded-full flex items-center justify-center press-scale shrink-0"
+                      style={{
+                        backgroundColor: 'var(--m3-surface-container-highest)',
+                        color: 'var(--m3-on-surface-variant)',
+                      }}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {loggedPaperChips.length > 1 && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto phone-scroll pb-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('tap', 6);
+                        setLogPaperFilter('all');
+                      }}
+                      className="h-8 px-3 rounded-full text-[11.5px] font-bold shrink-0 press-scale transition-colors"
+                      style={{
+                        backgroundColor:
+                          logPaperFilter === 'all'
+                            ? 'var(--m3-primary)'
+                            : 'var(--m3-surface-container-high)',
+                        color:
+                          logPaperFilter === 'all'
+                            ? 'var(--m3-on-primary)'
+                            : 'var(--m3-on-surface)',
+                      }}
+                    >
+                      All ({state.studyLogs.length})
+                    </button>
+                    {loggedPaperChips.map((chip) => {
+                      const active = logPaperFilter === chip.id;
+                      return (
+                        <button
+                          key={chip.id}
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('tap', 6);
+                            setLogPaperFilter(chip.id);
+                          }}
+                          className="h-8 px-3 rounded-full text-[11.5px] font-semibold shrink-0 press-scale transition-colors"
+                          style={{
+                            backgroundColor: active
+                              ? 'var(--m3-primary-container)'
+                              : 'var(--m3-surface-container-high)',
+                            color: active
+                              ? 'var(--m3-on-primary-container)'
+                              : 'var(--m3-on-surface)',
+                          }}
+                        >
+                          {chip.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {filteredLogs.length === 0 ? (
+                <M3EmptyState
+                  compact
+                  tone="secondary"
+                  icon={<Search className="w-5 h-5" />}
+                  title="No matching study logs"
+                  description="Try a different keyword or switch back to all papers."
+                  actionLabel="Clear filters"
+                  onAction={() => {
+                    setLogSearch('');
+                    setLogPaperFilter('all');
+                  }}
+                />
+              ) : (
+                filteredLogs.map((log) => {
                 const paper = PAPER_BY_ID[log.paperId];
                 const doneObjs = log.objectives?.filter((o) => o.completed).length || 0;
                 const totalObjs = log.objectives?.length || 0;
@@ -1462,7 +1580,8 @@ export function StudyScreen({
                     )}
                   </div>
                 );
-              })}
+              })
+              )}
             </div>
           )}
         </div>

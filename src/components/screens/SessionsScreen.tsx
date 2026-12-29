@@ -35,6 +35,7 @@ import {
 import {M3RadialProgress, M3SegmentedTabs, PhoneBottomSheet} from '../m3/M3Controls';
 import {M3DatePickerSheet} from '../m3/M3DateTimePickers';
 import {M3ConfirmDialog, M3PickerField, M3SelectOption, M3SelectSheet} from '../m3/M3Pickers';
+import {M3EmptyState} from '../m3/M3EmptyState';
 
 interface SessionsScreenProps {
   state: TrackerState;
@@ -347,45 +348,17 @@ export function SessionsScreen({
 
       {/* Empty state when starting fresh with zero sessions */}
       {tab === 'upcoming' && state.sessions.length === 0 && (
-        <div
-          className="rounded-[28px] p-7 text-center space-y-3"
-          style={{backgroundColor: 'var(--m3-surface-container-low)'}}
-        >
-          <div
-            className="w-12 h-12 rounded-[18px] flex items-center justify-center mx-auto"
-            style={{
-              backgroundColor: 'var(--m3-primary-container)',
-              color: 'var(--m3-on-primary-container)',
-            }}
-          >
-            <Calendar className="w-6 h-6" />
-          </div>
-          <div className="space-y-1">
-            <h3 className="text-[16px] font-bold font-display">No exam sessions yet</h3>
-            <p
-              className="text-[12px] leading-relaxed"
-              style={{color: 'var(--m3-on-surface-variant)'}}
-            >
-              Add your upcoming or past ICAB sitting to plan target papers and track exam results.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('tap');
-              setNewSessionUpcoming(!state.sessions.some((s) => s.isUpcoming));
-              setNewSessionOpen(true);
-            }}
-            className="h-11 px-5 rounded-full text-[13px] font-bold inline-flex items-center gap-1.5 press-scale"
-            style={{
-              backgroundColor: 'var(--m3-primary)',
-              color: 'var(--m3-on-primary)',
-            }}
-          >
-            <Plus className="w-4 h-4" />
-            Add exam session
-          </button>
-        </div>
+        <M3EmptyState
+          icon={<Calendar className="w-6 h-6" />}
+          title="No exam sessions yet"
+          description="Add your upcoming or past ICAB sitting to plan target papers and track exam results."
+          actionLabel="Add exam session"
+          actionIcon={<Plus className="w-4 h-4" />}
+          onAction={() => {
+            setNewSessionUpcoming(!state.sessions.some((s) => s.isUpcoming));
+            setNewSessionOpen(true);
+          }}
+        />
       )}
 
       {/* EXPLORE / SESSION OVERVIEW TAB */}
@@ -521,20 +494,16 @@ export function SessionsScreen({
           {/* Interactive Session Paper Cards */}
           <div className="space-y-2.5">
             {viewedSession.entries.length === 0 ? (
-              <button
-                type="button"
-                onClick={() => setPickerOpen(true)}
-                className="w-full rounded-[24px] p-6 text-center space-y-1.5 press-scale"
-                style={{
-                  backgroundColor: 'var(--m3-surface-container-low)',
-                  color: 'var(--m3-on-surface-variant)',
-                }}
-              >
-                <div className="text-[14px] font-bold" style={{color: 'var(--m3-on-surface)'}}>
-                  No papers added to {viewedSession.name}
-                </div>
-                <div className="text-[12px]">Tap here to pick papers, log attempts, or record results.</div>
-              </button>
+              <M3EmptyState
+                compact
+                tone="secondary"
+                icon={<BookOpen className="w-5 h-5" />}
+                title={`No papers added to ${viewedSession.name}`}
+                description="Pick target papers to plan attempts, track readiness, or log exam results."
+                actionLabel="Pick papers"
+                actionIcon={<Plus className="w-3.5 h-3.5" />}
+                onAction={() => setPickerOpen(true)}
+              />
             ) : (
               sortedViewedEntries.map((entry) => {
                 const paper = PAPER_BY_ID[entry.paperId];

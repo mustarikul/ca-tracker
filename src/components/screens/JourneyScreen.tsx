@@ -33,6 +33,8 @@ import {
 } from '../m3/M3Controls';
 import {M3DatePickerSheet} from '../m3/M3DateTimePickers';
 import {M3AppIcon} from '../m3/M3Icon';
+import {M3EmptyState} from '../m3/M3EmptyState';
+import {StudyRhythmCard} from '../m3/StudyRhythmCard';
 
 interface JourneyScreenProps {
   state: TrackerState;
@@ -662,10 +664,19 @@ export function JourneyScreen({
                 No target papers picked yet. Tap Manage to add papers.
               </button>
             ) : (
-              <div className="space-y-2">
-                {sortedUpcomingEntries.map((entry) => {
+              <div className="space-y-[3px]">
+                {sortedUpcomingEntries.map((entry, idx) => {
                   const p = PAPER_BY_ID[entry.paperId];
                   if (!p) return null;
+                  const totalCount = sortedUpcomingEntries.length;
+                  const rowRadius =
+                    totalCount === 1
+                      ? 'rounded-[24px]'
+                      : idx === 0
+                      ? 'rounded-t-[24px] rounded-b-[10px]'
+                      : idx === totalCount - 1
+                      ? 'rounded-t-[10px] rounded-b-[24px]'
+                      : 'rounded-[10px]';
                   const prep = state.paperPrep[p.id];
                   const breakdown = computePaperProgress(
                     p,
@@ -693,7 +704,7 @@ export function JourneyScreen({
                         triggerHaptic('tap', 10);
                         onOpenPaperChecklist(entry.paperId);
                       }}
-                      className="w-full text-left rounded-[22px] p-3 flex items-center gap-3 press-scale transition-all"
+                      className={`w-full text-left ${rowRadius} p-3 flex items-center gap-3 press-scale transition-all`}
                       style={{
                         backgroundColor: upcomingEnded
                           ? 'rgba(255,255,255,0.34)'
@@ -755,25 +766,15 @@ export function JourneyScreen({
       )}
 
       {!upcomingSession && (
-        <section
-          className="rounded-[28px] p-5 flex items-center justify-between gap-3"
-          style={{backgroundColor: 'var(--m3-surface-container-low)'}}
-        >
-          <div className="min-w-0">
-            <p className="text-[11.5px] font-medium" style={{color: 'var(--m3-on-surface-variant)'}}>
-              Next exam session
-            </p>
-            <h2 className="text-[16px] font-bold font-display mt-0.5">No session scheduled yet</h2>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('sessions')}
-            className="h-9 px-4 rounded-full text-[12px] font-bold shrink-0 press-scale"
-            style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
-          >
-            Set up
-          </button>
-        </section>
+        <M3EmptyState
+          compact
+          icon={<Calendar className="w-5 h-5" />}
+          title="No upcoming session yet"
+          description="Schedule your next ICAB sitting to start the countdown and pick target papers."
+          actionLabel="Set up session"
+          actionIcon={<ArrowRight className="w-3.5 h-3.5" />}
+          onAction={() => onNavigate('sessions')}
+        />
       )}
 
       {/* Harmonious Material 3 Expressive Study Hours Card */}
@@ -905,6 +906,9 @@ export function JourneyScreen({
           </div>
         )}
       </section>
+
+      {/* 7-day study rhythm & streak card */}
+      <StudyRhythmCard logs={state.studyLogs} compact />
 
       {/* Edit Articleship Dates Sheet */}
       <PhoneBottomSheet

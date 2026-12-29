@@ -1,12 +1,5 @@
 import {useEffect, useState} from 'react';
-import {
-  BookOpen,
-  CalendarDays,
-  Compass,
-  Download,
-  Settings,
-  Timer,
-} from 'lucide-react';
+import {Download} from 'lucide-react';
 import {Pixel8aFrame} from './components/phone/Pixel8aFrame';
 import {FirstRunSetup} from './components/screens/FirstRunSetup';
 import {JourneyScreen} from './components/screens/JourneyScreen';
@@ -15,6 +8,7 @@ import {SessionsScreen} from './components/screens/SessionsScreen';
 import {SettingsScreen} from './components/screens/SettingsScreen';
 import {StudyScreen} from './components/screens/StudyScreen';
 import {WidgetsShowcase} from './components/widgets/WidgetsShowcase';
+import {M3FloatingNav, NAV_ITEMS, NAV_TAB_INDEX} from './components/m3/M3FloatingNav';
 import {
   AvailableUpdateInfo,
   UpdateModalPhase,
@@ -31,17 +25,18 @@ import {
   formatShortDate,
 } from './utils/calculations';
 
-const NAV_ITEMS: {id: AppTab; label: string; icon: typeof Compass}[] = [
-  {id: 'journey', label: 'Journey', icon: Compass},
-  {id: 'papers', label: 'Papers', icon: BookOpen},
-  {id: 'sessions', label: 'Sessions', icon: CalendarDays},
-  {id: 'study', label: 'Study', icon: Timer},
-  {id: 'settings', label: 'Settings', icon: Settings},
-];
-
 export default function App() {
   const store = useTrackerStore();
   const [activeTab, setActiveTab] = useState<AppTab>('journey');
+  const [tabDirection, setTabDirection] = useState<'none' | 'right' | 'left'>('none');
+
+  const navigateTab = (next: AppTab) => {
+    setActiveTab((prev) => {
+      if (prev === next) return prev;
+      setTabDirection(NAV_TAB_INDEX[next] > NAV_TAB_INDEX[prev] ? 'right' : 'left');
+      return next;
+    });
+  };
   const [papersLevel, setPapersLevel] = useState<PaperLevel>('Certificate');
   const [openPaperId, setOpenPaperId] = useState<string | null>(null);
   const [sessionsInitialTab, setSessionsInitialTab] = useState<
@@ -272,32 +267,43 @@ export default function App() {
 
   const handleOpenPapersLevel = (level: PaperLevel) => {
     setPapersLevel(level);
-    setActiveTab('papers');
+    navigateTab('papers');
   };
 
   const handleOpenPaperChecklist = (paperId: string) => {
     const p = PAPER_BY_ID[paperId];
     if (p) setPapersLevel(p.level);
     setOpenPaperId(paperId);
-    setActiveTab('papers');
+    navigateTab('papers');
   };
+
+  const screenAnimClass =
+    tabDirection === 'right'
+      ? 'animate-m3-tab-right'
+      : tabDirection === 'left'
+      ? 'animate-m3-tab-left'
+      : '';
 
   const screenContent = needsOnboarding ? (
     <FirstRunSetup
       state={store.state}
       onComplete={(payload) => {
         store.completeFirstTimeSetup(payload);
+        setTabDirection('none');
         setActiveTab('journey');
       }}
       onImportBackup={store.importJson}
-      onRestoredFromBackup={() => setActiveTab('journey')}
+      onRestoredFromBackup={() => {
+        setTabDirection('none');
+        setActiveTab('journey');
+      }}
     />
   ) : (
-    <>
+    <div key={activeTab} className={screenAnimClass}>
       {activeTab === 'journey' && (
         <JourneyScreen
           state={store.state}
-          onNavigate={setActiveTab}
+          onNavigate={navigateTab}
           onOpenPapersLevel={handleOpenPapersLevel}
           onOpenPaperChecklist={handleOpenPaperChecklist}
           onUpdateArticleship={store.updateArticleshipDates}
@@ -306,7 +312,7 @@ export default function App() {
           onUpdateSession={store.updateExamSession}
           onOpenSessionsResults={() => {
             setSessionsInitialTab('results');
-            setActiveTab('sessions');
+            navigateTab('sessions');
           }}
         />
       )}
@@ -389,7 +395,7 @@ export default function App() {
           onResetAll={store.resetAllData}
         />
       )}
-    </>
+    </div>
   );
 
   // Full-screen native layout inside the compiled Android APK (no desktop bezel or side preview)
@@ -399,49 +405,12 @@ export default function App() {
         className="relative min-h-screen w-full flex flex-col"
         style={{backgroundColor: 'var(--m3-surface)', color: 'var(--m3-on-surface)'}}
       >
-        <div className="flex-1 overflow-y-auto px-4 pt-2 pb-24">{screenContent}</div>
+        <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 pt-2 pb-24">
+          {screenContent}
+        </div>
 
         {!needsOnboarding && (
-          <div className="pointer-events-none fixed bottom-4 left-3 right-3 z-40 flex justify-center">
-            <nav
-              aria-label="Primary navigation"
-              className="pointer-events-auto flex items-center justify-between w-full max-w-md px-1.5 py-1.5 rounded-full shadow-[0_12px_28px_-8px_rgba(0,0,0,0.28)] border backdrop-blur-xl"
-              style={{
-                backgroundColor:
-                  'color-mix(in srgb, var(--m3-surface-container-highest) 94%, transparent)',
-                borderColor: 'var(--m3-outline-variant)',
-              }}
-            >
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const active = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      if (item.id !== activeTab) triggerHaptic('tap', 8);
-                      setActiveTab(item.id);
-                    }}
-                    className={`relative flex-1 h-12 rounded-full flex flex-col items-center justify-center gap-0.5 transition-all motion-spring press-scale ${
-                      active ? 'font-bold' : 'font-medium opacity-75'
-                    }`}
-                    style={{
-                      backgroundColor: active ? 'var(--m3-primary-container)' : 'transparent',
-                      color: active ? 'var(--m3-on-primary-container)' : 'var(--m3-on-surface)',
-                    }}
-                  >
-                    <Icon
-                      className={`w-[18px] h-[18px] ${active ? 'stroke-[2.3]' : 'stroke-[1.9]'}`}
-                    />
-                    <span className="text-[9.5px] leading-none whitespace-nowrap">
-                      {item.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
+          <M3FloatingNav activeTab={activeTab} onSelectTab={navigateTab} />
         )}
 
         <UpdatePromptModal
@@ -477,7 +446,7 @@ export default function App() {
         <div className="max-w-[1360px] mx-auto px-6 h-16 flex items-center justify-between gap-8">
           <button
             type="button"
-            onClick={() => setActiveTab('journey')}
+            onClick={() => navigateTab('journey')}
             className="text-[19px] font-extrabold font-display tracking-tight whitespace-nowrap shrink-0"
           >
             CA Tracker
@@ -490,7 +459,7 @@ export default function App() {
                 <button
                   key={link.id}
                   type="button"
-                  onClick={() => setActiveTab(link.id)}
+                  onClick={() => navigateTab(link.id)}
                   className={`whitespace-nowrap shrink-0 transition-colors pb-0.5 ${
                     active ? 'font-semibold border-b-2' : 'opacity-70 hover:opacity-100'
                   }`}
@@ -525,7 +494,7 @@ export default function App() {
           <div className="flex flex-col items-center">
             <Pixel8aFrame
               activeTab={activeTab}
-              onSelectTab={setActiveTab}
+              onSelectTab={navigateTab}
               focusTimer={store.state.focusTimer}
               hideNav={needsOnboarding}
             >
@@ -542,7 +511,7 @@ export default function App() {
           <div className="min-w-0 lg:pt-2">
             <WidgetsShowcase
               state={store.state}
-              onNavigatePhone={setActiveTab}
+              onNavigatePhone={navigateTab}
               onStartPauseTimer={() => store.startPauseFocusTimer()}
               onResetTimer={() => store.resetFocusTimer()}
             />

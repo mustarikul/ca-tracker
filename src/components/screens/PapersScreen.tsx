@@ -206,8 +206,17 @@ export function PapersScreen({
       </section>
 
       {/* Expressive Paper Cards */}
-      <div className="space-y-2.5">
-        {levelPapers.map((paper) => {
+      <div className="space-y-[3px]">
+        {levelPapers.map((paper, idx) => {
+          const totalCount = levelPapers.length;
+          const rowRadius =
+            totalCount === 1
+              ? 'rounded-[26px]'
+              : idx === 0
+              ? 'rounded-t-[26px] rounded-b-[10px]'
+              : idx === totalCount - 1
+              ? 'rounded-t-[10px] rounded-b-[26px]'
+              : 'rounded-[10px]';
           const prep = state.paperPrep[paper.id];
           const status = statuses[paper.id];
           const breakdown = computePaperProgress(
@@ -249,7 +258,7 @@ export function PapersScreen({
                 setSelectedPaperId(paper.id);
                 setDetailSection(paper.caseStudyOnly ? 'pastPapers' : 'chapters');
               }}
-              className="w-full text-left rounded-[26px] p-4 flex items-center gap-3.5 transition-all press-scale"
+              className={`w-full text-left ${rowRadius} p-4 flex items-center gap-3.5 transition-all press-scale`}
               style={{
                 backgroundColor: status?.isPassed
                   ? 'color-mix(in srgb, var(--m3-success-container) 38%, var(--m3-surface-container-low))'

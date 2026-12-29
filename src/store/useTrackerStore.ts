@@ -1687,14 +1687,6 @@ export function useTrackerStore() {
     return completeFocusSessionWithObjectives(doneIds);
   }, [state.focusTimer.objectives, completeFocusSessionWithObjectives]);
 
-  const setStudyNotificationsEnabled = useCallback(
-    (enabled: boolean) => {
-      triggerHaptic('tap', 10);
-      update((prev) => ({...prev, studyNotificationsEnabled: enabled}));
-    },
-    [update]
-  );
-
   const setStudyDndEnabled = useCallback(
     (enabled: boolean) => {
       triggerHaptic('tap', 10);
@@ -1824,7 +1816,6 @@ export function useTrackerStore() {
     resetFocusTimer,
     saveAndResetFocusTimer,
     completeFocusSessionWithObjectives,
-    setStudyNotificationsEnabled,
     setStudyDndEnabled,
     setThemeMode,
     setColorPalette,

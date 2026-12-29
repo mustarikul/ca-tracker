@@ -1,15 +1,8 @@
 import React, {useEffect, useState} from 'react';
 import {Battery, Clock, Signal, Wifi} from 'lucide-react';
-import {
-  BookOpen,
-  CalendarDays,
-  Compass,
-  Settings,
-  Timer,
-} from 'lucide-react';
 import {AppTab, FocusTimerState} from '../../types/icab';
 import {formatClock} from '../../utils/calculations';
-import {triggerHaptic} from '../../utils/haptics';
+import {M3FloatingNav} from '../m3/M3FloatingNav';
 
 interface Pixel8aFrameProps {
   activeTab: AppTab;
@@ -18,14 +11,6 @@ interface Pixel8aFrameProps {
   hideNav?: boolean;
   children: React.ReactNode;
 }
-
-const NAV_ITEMS: {id: AppTab; label: string; icon: typeof Compass}[] = [
-  {id: 'journey', label: 'Journey', icon: Compass},
-  {id: 'papers', label: 'Papers', icon: BookOpen},
-  {id: 'sessions', label: 'Sessions', icon: CalendarDays},
-  {id: 'study', label: 'Study', icon: Timer},
-  {id: 'settings', label: 'Settings', icon: Settings},
-];
 
 export function Pixel8aFrame({
   activeTab,
@@ -111,47 +96,15 @@ export function Pixel8aFrame({
           </div>
 
           {/* Scrollable App Viewport */}
-          <div className="flex-1 overflow-y-auto phone-scroll px-4 pt-1">{children}</div>
+          <div className="flex-1 overflow-y-auto overflow-x-hidden phone-scroll px-4 pt-1">{children}</div>
 
           {/* Floating Material 3 Expressive Navigation Bar */}
           {!hideNav && (
-            <div className="pointer-events-none absolute bottom-4 left-3 right-3 z-30 flex justify-center">
-              <nav
-                aria-label="Primary navigation"
-                className="pointer-events-auto flex items-center justify-between w-full px-1.5 py-1.5 rounded-full shadow-[0_12px_28px_-8px_rgba(0,0,0,0.28)] border backdrop-blur-xl"
-                style={{
-                  backgroundColor: 'color-mix(in srgb, var(--m3-surface-container-highest) 90%, transparent)',
-                  borderColor: 'var(--m3-outline-variant)',
-                }}
-              >
-                {NAV_ITEMS.map((item) => {
-                  const Icon = item.icon;
-                  const active = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        if (item.id !== activeTab) triggerHaptic('tap', 8);
-                        onSelectTab(item.id);
-                      }}
-                      className={`relative flex-1 h-12 rounded-full flex flex-col items-center justify-center gap-0.5 transition-all motion-spring press-scale ${
-                        active ? 'font-bold' : 'font-medium opacity-75 hover:opacity-100'
-                      }`}
-                      style={{
-                        backgroundColor: active ? 'var(--m3-primary-container)' : 'transparent',
-                        color: active ? 'var(--m3-on-primary-container)' : 'var(--m3-on-surface)',
-                      }}
-                    >
-                      <Icon className={`w-[18px] h-[18px] ${active ? 'stroke-[2.3]' : 'stroke-[1.9]'}`} />
-                      <span className="text-[9.5px] leading-none whitespace-nowrap">
-                        {item.label}
-                      </span>
-                    </button>
-                  );
-                })}
-              </nav>
-            </div>
+            <M3FloatingNav
+              activeTab={activeTab}
+              onSelectTab={onSelectTab}
+              contained
+            />
           )}
 
           {/* Gesture Handle */}
