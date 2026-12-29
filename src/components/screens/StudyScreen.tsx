@@ -47,6 +47,8 @@ import {
   STOPWATCH_BLOCK_MS,
 } from './FullscreenFocusOverlay';
 import {formatSystemTime, getSystemIs24Hour} from '../../utils/timeFormat';
+import {playGentleCompletionChime} from '../../utils/sound';
+import {SessionCompleteModal} from '../m3/SessionCompleteModal';
 import {
   M3DatePickerSheet,
   M3DurationPickerSheet,
@@ -150,12 +152,22 @@ export function StudyScreen({
     stopwatch: false,
   });
 
-  // Full-screen morph origin, Android clock format & default-ON lock-screen overlay
+  // Full-screen morph origin, Android clock format, DND access & default-ON lock-screen overlay
+  const isNativeAndroid =
+    typeof window !== 'undefined' && Boolean(window.CATrackerBridge?.isAndroidApp?.());
   const timerCardRef = useRef<HTMLDivElement | null>(null);
   const [morphOrigin, setMorphOrigin] = useState<MorphOriginRect | null>(null);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [showOverLockScreen, setShowOverLockScreen] = useState(true);
   const [prefer24h, setPrefer24h] = useState<boolean | undefined>(() => getSystemIs24Hour());
+  const [dndGranted, setDndGranted] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return Boolean(window.CATrackerBridge?.hasDndPermission?.());
+  });
+
+  // Celebratory Deep Flow completion modal
+  const [celebrateOpen, setCelebrateOpen] = useState(false);
+  const [celebrateMins, setCelebrateMins] = useState(0);
 
   // Pickers & sheets for Objective Builder
   const [focusDurOpen, setFocusDurOpen] = useState(false);
@@ -208,14 +220,21 @@ export function StudyScreen({
     return () => clearInterval(id);
   }, []);
 
-  // Sync Android 12h / 24h clock format preference whenever updated
+  // Sync Android 12h / 24h clock format and DND permission state on resume
   useEffect(() => {
     const syncFormat = (ev?: Event) => {
-      const detail = (ev as CustomEvent<{is24Hour?: boolean}> | undefined)?.detail;
+      const detail = (
+        ev as CustomEvent<{is24Hour?: boolean; dndGranted?: boolean}> | undefined
+      )?.detail;
       if (typeof detail?.is24Hour === 'boolean') {
         setPrefer24h(detail.is24Hour);
       } else {
         setPrefer24h(getSystemIs24Hour());
+      }
+      if (typeof detail?.dndGranted === 'boolean') {
+        setDndGranted(detail.dndGranted);
+      } else if (window.CATrackerBridge?.hasDndPermission) {
+        setDndGranted(Boolean(window.CATrackerBridge.hasDndPermission()));
       }
     };
     window.addEventListener('catracker-system-format', syncFormat);
@@ -313,7 +332,7 @@ export function StudyScreen({
     return new Set(activePaperPrep.pastPapers);
   }, [activePaperPrep, activeRoundNo]);
 
-  // Trigger wrap-up sheet automatically when the active countdown hits 00:00
+  // Trigger gentle chime + M3 Expressive celebration when Deep Flow hits 00:00
   useEffect(() => {
     if (ft.mode === 'stopwatch') {
       autoPromptedRef.current.stopwatch = false;
@@ -327,11 +346,13 @@ export function StudyScreen({
     ) {
       autoPromptedRef.current[ft.mode] = true;
       onStartPause(ft.mode); // pause only this mode at 0
-      setWrapCheckedIds([]);
-      setWrapNote(ft.note || '');
-      setWrapOpen(true);
+      window.CATrackerBridge?.setDndEnabled?.(false);
+      playGentleCompletionChime();
+      triggerHaptic('confirm', 18);
+      setCelebrateMins(Math.max(1, Math.round(targetMs / 60000)));
+      setCelebrateOpen(true);
     }
-  }, [ft.mode, modeClock.running, ft.note, elapsedMs, targetMs, onStartPause]);
+  }, [ft.mode, modeClock.running, elapsedMs, targetMs, onStartPause]);
 
   // Reset per-mode autoPrompt guard when that mode resets
   useEffect(() => {
@@ -351,21 +372,35 @@ export function StudyScreen({
   }, [fullscreenOpen, showOverLockScreen]);
 
   const quietMode = Boolean(state.studyDndEnabled);
+  const dndNeedsAccess = isNativeAndroid && !dndGranted;
   const modeLabel = ft.mode === 'deepWork' ? 'Deep Flow' : 'Stopwatch';
+
+  // Link Quiet Mode to real Android Do Not Disturb whenever permission is granted
+  useEffect(() => {
+    if (!isNativeAndroid || !dndGranted || !window.CATrackerBridge?.setDndEnabled) return;
+    if (quietMode) {
+      window.CATrackerBridge.setDndEnabled(true);
+    } else {
+      window.CATrackerBridge.setDndEnabled(false);
+    }
+  }, [quietMode, isNativeAndroid, dndGranted]);
 
   const handleToggleQuietMode = () => {
     const next = !quietMode;
     onSetStudyDndEnabled(next);
-    showToast(next ? 'Quiet mode on — calmer focus screen' : 'Quiet mode off');
+    if (isNativeAndroid && dndGranted) {
+      window.CATrackerBridge?.setDndEnabled?.(next);
+    }
+  };
+
+  const handleRequestDndAccess = () => {
+    triggerHaptic('tap', 8);
+    window.CATrackerBridge?.requestDndPermission?.();
   };
 
   const handleToggleLockScreen = () => {
     triggerHaptic('tap', 8);
-    setShowOverLockScreen((prev) => {
-      const next = !prev;
-      showToast(next ? 'Focus screen shows above lock screen' : 'Hidden from lock screen');
-      return next;
-    });
+    setShowOverLockScreen((prev) => !prev);
   };
 
   const handleOpenFullscreen = () => {
@@ -959,55 +994,68 @@ export function StudyScreen({
               </button>
             </div>
 
-            {/* Instant Focus Preferences: Quiet Mode & Lock-Screen Default */}
-            <div className="w-full mt-5 grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={handleToggleQuietMode}
-                className="h-10 px-3 rounded-full text-[11.5px] font-bold flex items-center justify-center gap-1.5 press-scale transition-all whitespace-nowrap"
-                style={{
-                  backgroundColor: quietMode
-                    ? modeClock.running
-                      ? 'var(--m3-surface-container-lowest)'
-                      : 'var(--m3-primary-container)'
-                    : modeClock.running
-                    ? 'color-mix(in srgb, var(--m3-surface-container-lowest) 55%, transparent)'
-                    : 'var(--m3-surface-container-highest)',
-                  color: quietMode
-                    ? 'var(--m3-on-primary-container)'
-                    : 'var(--m3-on-surface-variant)',
-                }}
-              >
-                <Moon className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{quietMode ? 'Quiet mode on' : 'Quiet mode'}</span>
-              </button>
+            {/* Instant Focus Preferences: Quiet Mode (DND) & Lock-Screen Default */}
+            <div className="w-full mt-5 space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleToggleQuietMode}
+                  className="h-10 px-3 rounded-full text-[11.5px] font-bold flex items-center justify-center gap-1.5 press-scale transition-all whitespace-nowrap"
+                  style={{
+                    backgroundColor: quietMode
+                      ? modeClock.running
+                        ? 'var(--m3-surface-container-lowest)'
+                        : 'var(--m3-primary-container)'
+                      : modeClock.running
+                      ? 'color-mix(in srgb, var(--m3-surface-container-lowest) 55%, transparent)'
+                      : 'var(--m3-surface-container-highest)',
+                    color: quietMode
+                      ? 'var(--m3-on-primary-container)'
+                      : 'var(--m3-on-surface-variant)',
+                  }}
+                >
+                  <Moon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{quietMode ? 'Quiet mode on' : 'Quiet mode'}</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={handleToggleLockScreen}
-                className="h-10 px-3 rounded-full text-[11.5px] font-bold flex items-center justify-center gap-1.5 press-scale transition-all whitespace-nowrap"
-                style={{
-                  backgroundColor: showOverLockScreen
-                    ? modeClock.running
-                      ? 'var(--m3-surface-container-lowest)'
-                      : 'var(--m3-secondary-container)'
-                    : modeClock.running
-                    ? 'color-mix(in srgb, var(--m3-surface-container-lowest) 55%, transparent)'
-                    : 'var(--m3-surface-container-highest)',
-                  color: showOverLockScreen
-                    ? 'var(--m3-on-secondary-container)'
-                    : 'var(--m3-on-surface-variant)',
-                }}
-              >
-                {showOverLockScreen ? (
-                  <Lock className="w-3.5 h-3.5 shrink-0" />
-                ) : (
-                  <LockOpen className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span className="truncate">
-                  {showOverLockScreen ? 'Over lock screen' : 'Lock screen off'}
-                </span>
-              </button>
+                <button
+                  type="button"
+                  onClick={handleToggleLockScreen}
+                  className="h-10 px-3 rounded-full text-[11.5px] font-bold flex items-center justify-center gap-1.5 press-scale transition-all whitespace-nowrap"
+                  style={{
+                    backgroundColor: showOverLockScreen
+                      ? modeClock.running
+                        ? 'var(--m3-surface-container-lowest)'
+                        : 'var(--m3-secondary-container)'
+                      : modeClock.running
+                      ? 'color-mix(in srgb, var(--m3-surface-container-lowest) 55%, transparent)'
+                      : 'var(--m3-surface-container-highest)',
+                    color: showOverLockScreen
+                      ? 'var(--m3-on-secondary-container)'
+                      : 'var(--m3-on-surface-variant)',
+                  }}
+                >
+                  {showOverLockScreen ? (
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <LockOpen className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {showOverLockScreen ? 'Over lock screen' : 'Lock screen off'}
+                  </span>
+                </button>
+              </div>
+
+              {quietMode && dndNeedsAccess && (
+                <button
+                  type="button"
+                  onClick={handleRequestDndAccess}
+                  className="text-[11px] font-bold underline underline-offset-2 opacity-85 hover:opacity-100 press-scale"
+                  style={{color: 'var(--m3-primary)'}}
+                >
+                  Allow DND access once so Quiet mode enables Android DND
+                </button>
+              )}
             </div>
           </div>
 
@@ -2188,6 +2236,8 @@ export function StudyScreen({
           }
           objectives={ft.objectives}
           quietMode={quietMode}
+          dndNeedsAccess={dndNeedsAccess}
+          onRequestDndAccess={handleRequestDndAccess}
           showOverLockScreen={showOverLockScreen}
           onToggleLockScreen={handleToggleLockScreen}
           onToggleQuietMode={handleToggleQuietMode}
@@ -2198,6 +2248,23 @@ export function StudyScreen({
             handleOpenWrapSheet();
           }}
           onRequestExit={() => setFullscreenOpen(false)}
+        />
+      )}
+
+      {/* Material 3 Expressive Deep Flow Completion Celebration */}
+      {activeFocusPaper && (
+        <SessionCompleteModal
+          open={celebrateOpen}
+          minutes={celebrateMins}
+          paperName={activeFocusPaper.name}
+          onReviewAndSave={() => {
+            setCelebrateOpen(false);
+            setFullscreenOpen(false);
+            setWrapCheckedIds([]);
+            setWrapNote(ft.note || '');
+            setWrapOpen(true);
+          }}
+          onDismiss={() => setCelebrateOpen(false)}
         />
       )}
     </div>

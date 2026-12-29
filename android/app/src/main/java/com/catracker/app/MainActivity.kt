@@ -1,6 +1,7 @@
 package com.catracker.app
 
 import android.annotation.SuppressLint
+import android.app.NotificationManager
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -11,6 +12,7 @@ import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.Settings
 import android.text.format.DateFormat
 import android.view.HapticFeedbackConstants
 import android.view.ViewGroup
@@ -53,6 +55,8 @@ class MainActivity : AppCompatActivity() {
     private var lastBarBottomPx: Int = 0
     private var fullscreenFocusActive: Boolean = false
     private var fullscreenLockOverlayActive: Boolean = false
+    private var previousInterruptionFilter: Int? = null
+    private var appEnabledDnd: Boolean = false
 
     private val fileChooserLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -239,14 +243,27 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Sync Android 12h / 24h clock format preference whenever user returns to the app
+        val nm = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager
+        val dndGranted = nm?.isNotificationPolicyAccessGranted ?: false
+        // Sync Android 12h / 24h clock format and DND policy status whenever user returns
         emitUpdateEvent(
             "catracker-system-format",
-            JSONObject().put("is24Hour", DateFormat.is24HourFormat(this))
+            JSONObject()
+                .put("is24Hour", DateFormat.is24HourFormat(this))
+                .put("dndGranted", dndGranted)
+                .put("dndEnabled", isDndCurrentlyActive())
         )
         if (fullscreenFocusActive) {
             applyFullscreenAndLockScreen(true, fullscreenLockOverlayActive)
         }
+    }
+
+    private fun isDndCurrentlyActive(): Boolean {
+        val manager = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+        val filter = manager.currentInterruptionFilter
+        return filter == NotificationManager.INTERRUPTION_FILTER_PRIORITY ||
+            filter == NotificationManager.INTERRUPTION_FILTER_ALARMS ||
+            filter == NotificationManager.INTERRUPTION_FILTER_NONE
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -470,6 +487,55 @@ class MainActivity : AppCompatActivity() {
         fun setFocusFullscreenMode(enabled: Boolean, showOverLockScreen: Boolean) {
             runOnUiThread {
                 applyFullscreenAndLockScreen(enabled, showOverLockScreen)
+            }
+        }
+
+        @JavascriptInterface
+        fun hasDndPermission(): Boolean {
+            val manager = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+            return manager.isNotificationPolicyAccessGranted
+        }
+
+        @JavascriptInterface
+        fun requestDndPermission() {
+            runOnUiThread {
+                try {
+                    val intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(intent)
+                } catch (_: Exception) {
+                    // ignore
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun isDndEnabled(): Boolean = isDndCurrentlyActive()
+
+        @JavascriptInterface
+        fun setDndEnabled(enabled: Boolean): Boolean {
+            val manager = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+            if (!manager.isNotificationPolicyAccessGranted) return false
+            return try {
+                if (enabled) {
+                    if (!appEnabledDnd) {
+                        previousInterruptionFilter = manager.currentInterruptionFilter
+                    }
+                    manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+                    appEnabledDnd = true
+                    true
+                } else {
+                    if (appEnabledDnd) {
+                        val restore = previousInterruptionFilter ?: NotificationManager.INTERRUPTION_FILTER_ALL
+                        manager.setInterruptionFilter(restore)
+                        appEnabledDnd = false
+                        previousInterruptionFilter = null
+                    }
+                    true
+                }
+            } catch (_: Exception) {
+                false
             }
         }
 

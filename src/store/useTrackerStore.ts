@@ -30,6 +30,10 @@ declare global {
       getDynamicColorsJson?: () => string;
       haptic?: (kind: 'tap' | 'longPress' | 'confirm' | 'reject') => void;
       is24HourFormat?: () => boolean;
+      hasDndPermission?: () => boolean;
+      requestDndPermission?: () => void;
+      isDndEnabled?: () => boolean;
+      setDndEnabled?: (enabled: boolean) => boolean;
       setFocusFullscreenMode?: (enabled: boolean, showOverLockScreen: boolean) => void;
       saveBackupFile?: (filename: string, jsonContent: string) => void;
       syncWidget?: (

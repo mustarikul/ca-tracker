@@ -399,6 +399,35 @@
   }
 }
 
+@keyframes m3-petal-rise {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.5) rotate(0deg);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--petal-x, 0px), var(--petal-y, -92px)) scale(1.05) rotate(var(--petal-rot, 42deg));
+  }
+}
+
+@keyframes m3-celebrate-bloom {
+  0% {
+    transform: scale(0.62) rotate(-10deg);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.06) rotate(3deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
 .animate-m3-aura {
   animation: m3-aura-drift 16s ease-in-out infinite;
 }
@@ -411,6 +440,14 @@
   animation: m3-dial-halo 3.6s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
 }
 
+.animate-m3-celebrate {
+  animation: m3-celebrate-bloom 520ms cubic-bezier(0.22, 1.12, 0.36, 1) forwards;
+}
+
+.animate-m3-petal {
+  animation: m3-petal-rise 1800ms cubic-bezier(0.16, 0.84, 0.44, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-m3-spin,
   .animate-m3-breathe,
@@ -418,7 +455,9 @@
   .animate-m3-loader,
   .animate-m3-aura,
   .animate-m3-aura-alt,
-  .animate-m3-halo {
+  .animate-m3-halo,
+  .animate-m3-celebrate,
+  .animate-m3-petal {
     animation: none !important;
   }
   .motion-spring,
