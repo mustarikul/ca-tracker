@@ -17,14 +17,19 @@ import {
   INITIAL_PAST_PAPER_SESSIONS,
   PAPER_BY_ID,
 } from '../../data/icabCurriculum';
-import {triggerHaptic} from '../../store/useTrackerStore';
+import {triggerHaptic} from '../../utils/haptics';
 import {ChapterPart, PaperDef, PaperLevel, TrackerState} from '../../types/icab';
 import {
   computePaperProgress,
   computePaperStatuses,
   formatDurationCompact,
 } from '../../utils/calculations';
-import {ExpressiveProgress, M3RadialProgress, PhoneBottomSheet} from '../m3/M3Controls';
+import {
+  ExpressiveProgress,
+  M3RadialProgress,
+  M3SegmentedTabs,
+  PhoneBottomSheet,
+} from '../m3/M3Controls';
 import {M3ConfirmDialog} from '../m3/M3Pickers';
 import {M3TargetHoursSheet} from '../m3/M3TargetHoursSheet';
 
@@ -147,32 +152,12 @@ export function PapersScreen({
       </header>
 
       {/* 3 Full-name Level Tabs (no All tab) */}
-      <div
-        className="grid grid-cols-3 p-1 rounded-full gap-1"
-        style={{backgroundColor: 'var(--m3-surface-container-high)'}}
-      >
-        {LEVELS.map((lvl) => {
-          const active = activeLevel === lvl;
-          return (
-            <button
-              key={lvl}
-              type="button"
-              onClick={() => {
-                triggerHaptic('tap', 8);
-                onChangeLevel(lvl);
-              }}
-              className="h-9 rounded-full text-[12px] font-semibold transition-all whitespace-nowrap px-1"
-              style={{
-                backgroundColor: active ? 'var(--m3-surface-container-lowest)' : 'transparent',
-                color: active ? 'var(--m3-on-surface)' : 'var(--m3-on-surface-variant)',
-                boxShadow: active ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-              }}
-            >
-              {lvl}
-            </button>
-          );
-        })}
-      </div>
+      <M3SegmentedTabs
+        options={LEVELS.map((lvl) => ({id: lvl, label: lvl}))}
+        value={activeLevel}
+        onChange={(lvl) => onChangeLevel(lvl)}
+        variant="primary"
+      />
 
       {/* Effective Bento Stats Strip */}
       <section className="grid grid-cols-3 gap-2.5">

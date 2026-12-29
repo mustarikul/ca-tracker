@@ -1,6 +1,7 @@
 import React, {useMemo, useState} from 'react';
 import {Check, ChevronDown, Plus, Search} from 'lucide-react';
 import {useBackHandler} from '../../utils/backStack';
+import {triggerHaptic} from '../../utils/haptics';
 import {PhoneBottomSheet} from './M3Controls';
 
 export interface M3SelectOption<T extends string = string> {
@@ -32,7 +33,10 @@ export function M3PickerField({
   return (
     <button
       type="button"
-      onClick={onClick}
+      onClick={() => {
+        triggerHaptic('tap', 8);
+        onClick();
+      }}
       className={`w-full text-left flex items-center justify-between gap-2 transition-all press-scale ${
         compact ? 'px-3 py-2 rounded-2xl' : 'px-3.5 py-2.5 rounded-[18px]'
       } ${className}`}
@@ -125,6 +129,7 @@ export function M3SelectSheet<T extends string = string>({
   const handleSubmitCustom = () => {
     const t = customVal.trim();
     if (!t) return;
+    triggerHaptic('confirm', 12);
     if (onAddCustom) {
       onAddCustom(t);
     }
@@ -187,6 +192,7 @@ export function M3SelectSheet<T extends string = string>({
                     key={opt.value}
                     type="button"
                     onClick={() => {
+                      triggerHaptic('tap', 10);
                       onSelect(opt.value);
                       handleClose();
                     }}
@@ -226,7 +232,10 @@ export function M3SelectSheet<T extends string = string>({
           {allowCustom && (
             <button
               type="button"
-              onClick={() => setCustomSheetOpen(true)}
+              onClick={() => {
+                triggerHaptic('tap', 10);
+                setCustomSheetOpen(true);
+              }}
               className="w-full h-12 mt-1 rounded-[22px] flex items-center justify-center gap-2 text-[13px] font-bold press-scale transition-all"
               style={{
                 backgroundColor: 'var(--m3-secondary-container)',
@@ -387,6 +396,7 @@ export function M3ConfirmDialog({
           <button
             type="button"
             onClick={() => {
+              triggerHaptic(destructive ? 'reject' : 'confirm', 14);
               onConfirm();
               onClose();
             }}

@@ -1,14 +1,17 @@
 import {useEffect, useMemo, useState} from 'react';
 import {
   AlertTriangle,
+  Award,
   BookOpen,
   Calendar,
   Check,
   ChevronRight,
+  Clock,
   Flame,
   Pencil,
   Plus,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   formatGradeFull,
@@ -17,7 +20,7 @@ import {
   ICAB_PAPERS,
   PAPER_BY_ID,
 } from '../../data/icabCurriculum';
-import {triggerHaptic} from '../../store/useTrackerStore';
+import {triggerHaptic} from '../../utils/haptics';
 import {ICABGrade, SessionEntryStatus, TrackerState} from '../../types/icab';
 import {
   checkEligibility,
@@ -26,9 +29,9 @@ import {
   formatShortDate,
   getUpcomingSessionCountdown,
 } from '../../utils/calculations';
-import {M3RadialProgress, PhoneBottomSheet} from '../m3/M3Controls';
+import {M3RadialProgress, M3SegmentedTabs, PhoneBottomSheet} from '../m3/M3Controls';
 import {M3DatePickerSheet} from '../m3/M3DateTimePickers';
-import {M3ConfirmDialog} from '../m3/M3Pickers';
+import {M3ConfirmDialog, M3PickerField, M3SelectOption, M3SelectSheet} from '../m3/M3Pickers';
 
 interface SessionsScreenProps {
   state: TrackerState;
@@ -47,10 +50,12 @@ interface SessionsScreenProps {
       eligibilityOverrideReason?: string;
       examDate?: string;
       conversionCompleted?: boolean;
+      initialImprovementPoints?: string[];
     }
   ) => void;
   onRemoveEntry: (sessionId: string, paperId: string) => void;
   onAddSession: (name: string, startDate: string, isUpcoming?: boolean) => string;
+  onAddSessionLabel?: (label: string) => void;
   onSetActiveUpcoming: (sessionId: string) => void;
   onAddImprovement: (sessionId: string, paperId: string, text: string) => void;
   onToggleImprovement: (sessionId: string, paperId: string, pointId: string) => void;
@@ -65,6 +70,7 @@ export function SessionsScreen({
   onUpsertEntry,
   onRemoveEntry,
   onAddSession,
+  onAddSessionLabel,
   onSetActiveUpcoming,
   onAddImprovement,
   onToggleImprovement,
@@ -114,6 +120,23 @@ export function SessionsScreen({
   const [editSessionUpcoming, setEditSessionUpcoming] = useState(false);
   const [pickingEditSessionDate, setPickingEditSessionDate] = useState(false);
   const [shameDrafts, setShameDrafts] = useState<Record<string, string>>({});
+  const [confirmDeletePoint, setConfirmDeletePoint] = useState<{
+    sessionId: string;
+    paperId: string;
+    pointId: string;
+    text: string;
+  } | null>(null);
+
+  // Anytime "Log past result / shame" sheet
+  const [logPastOpen, setLogPastOpen] = useState(false);
+  const [pastSessionLabel, setPastSessionLabel] = useState(
+    state.pastPaperSessions[0] || 'Unknown Session'
+  );
+  const [pastPaperId, setPastPaperId] = useState(ICAB_PAPERS[0].id);
+  const [pastGradeChoice, setPastGradeChoice] = useState<ICABGrade | 'pending'>('B');
+  const [pastNoteInput, setPastNoteInput] = useState('');
+  const [pastNotes, setPastNotes] = useState<string[]>([]);
+  const [pastPicker, setPastPicker] = useState<null | 'session' | 'paper' | 'grade'>(null);
 
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 30000);
@@ -142,7 +165,14 @@ export function SessionsScreen({
     if (!viewedSession) return;
     const exists = viewedSession.entries.some((e) => e.paperId === paperId);
     if (exists) {
-      onRemoveEntry(viewedSession.id, paperId);
+      const p = PAPER_BY_ID[paperId];
+      setPickerOpen(false);
+      setConfirmRemoveEntry({
+        sessionId: viewedSession.id,
+        paperId,
+        paperName: p?.name || 'paper',
+        sessionName: viewedSession.name,
+      });
       return;
     }
 
@@ -194,39 +224,17 @@ export function SessionsScreen({
         </p>
       </header>
 
-      {/* Main Sub-tab switch */}
-      <div
-        className="grid grid-cols-3 p-1 rounded-full gap-1"
-        style={{backgroundColor: 'var(--m3-surface-container-high)'}}
-      >
-        {(
-          [
-            {id: 'upcoming', label: 'Explore'},
-            {id: 'results', label: 'Results'},
-            {id: 'shame', label: `Shame (${shameEntries.length})`},
-          ] as const
-        ).map((t) => {
-          const active = tab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => {
-                triggerHaptic('tap', 8);
-                setTab(t.id);
-              }}
-              className="h-9 rounded-full text-[12px] font-semibold whitespace-nowrap transition-all"
-              style={{
-                backgroundColor: active ? 'var(--m3-surface-container-lowest)' : 'transparent',
-                color: active ? 'var(--m3-on-surface)' : 'var(--m3-on-surface-variant)',
-                boxShadow: active ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-              }}
-            >
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
+      {/* Expressive sliding sub-tab switch */}
+      <M3SegmentedTabs
+        options={[
+          {id: 'upcoming', label: 'Explore'},
+          {id: 'results', label: 'Results'},
+          {id: 'shame', label: `Shame (${shameEntries.length})`},
+        ]}
+        value={tab}
+        onChange={(id) => setTab(id)}
+        variant="primary"
+      />
 
       {/* Session Timeline Rail (Explore tab only — Results has its own All + session filter rail) */}
       {tab === 'upcoming' && state.sessions.length > 0 && (
@@ -570,18 +578,16 @@ export function SessionsScreen({
                         <button
                           type="button"
                           onClick={() => {
-                            if (entry.status === 'graded' || entry.improvementPoints.length > 0) {
-                              setConfirmRemoveEntry({
-                                sessionId: viewedSession.id,
-                                paperId: entry.paperId,
-                                paperName: paper.name,
-                                sessionName: viewedSession.name,
-                              });
-                            } else {
-                              onRemoveEntry(viewedSession.id, entry.paperId);
-                            }
+                            triggerHaptic('tap', 8);
+                            setConfirmRemoveEntry({
+                              sessionId: viewedSession.id,
+                              paperId: entry.paperId,
+                              paperName: paper.name,
+                              sessionName: viewedSession.name,
+                            });
                           }}
-                          className="w-8 h-8 rounded-full flex items-center justify-center opacity-60 hover:opacity-100 press-scale"
+                          className="w-8 h-8 rounded-full flex items-center justify-center opacity-70 hover:opacity-100 press-scale"
+                          style={{color: 'var(--m3-error)'}}
                           aria-label={`Remove ${paper.name}`}
                         >
                           <Trash2 className="w-4 h-4" />
@@ -596,7 +602,7 @@ export function SessionsScreen({
         </div>
       )}
 
-      {/* RESULTS TAB — ONLY actually logged papers with All / per-session filter */}
+      {/* RESULTS TAB — Material 3 Expressive Bento Summary + Graded Cards + Log Past Result */}
       {tab === 'results' && (() => {
         const sessionsWithEntries = state.sessions.filter((s) => s.entries.length > 0);
         const allRows = sessionsWithEntries.flatMap((session) =>
@@ -607,8 +613,89 @@ export function SessionsScreen({
             ? allRows
             : allRows.filter((r) => r.session.id === resultsFilter);
 
+        const passedCount = filteredRows.filter(
+          ({entry}) =>
+            entry.status === 'graded' &&
+            entry.grade &&
+            (GRADE_DEFS[entry.grade].countsAsPassed ||
+              (entry.grade === 'cn' && entry.conversionCompleted))
+        ).length;
+        const failedCount = filteredRows.filter(
+          ({entry}) =>
+            entry.status === 'graded' &&
+            entry.grade &&
+            GRADE_DEFS[entry.grade].goesToHallOfShame
+        ).length;
+        const pendingCount = filteredRows.filter(
+          ({entry}) => entry.status === 'pending' || entry.status === 'planned'
+        ).length;
+
+        const openLogPast = (presetGrade: ICABGrade | 'pending' = 'B') => {
+          triggerHaptic('tap', 10);
+          setPastSessionLabel(state.pastPaperSessions[0] || 'Unknown Session');
+          setPastPaperId(ICAB_PAPERS[0].id);
+          setPastGradeChoice(presetGrade);
+          setPastNoteInput('');
+          setPastNotes([]);
+          setLogPastOpen(true);
+        };
+
         return (
-          <div className="space-y-3">
+          <div className="space-y-3.5">
+            {/* Expressive bento summary strip */}
+            <div className="grid grid-cols-3 gap-2.5">
+              <div
+                className="rounded-[24px] p-3.5 text-center space-y-0.5"
+                style={{
+                  backgroundColor: 'var(--m3-success-container)',
+                  color: 'var(--m3-on-success-container)',
+                }}
+              >
+                <div className="text-[22px] font-extrabold font-display leading-none tabular-nums-expressive">
+                  {passedCount}
+                </div>
+                <div className="text-[10.5px] font-bold opacity-85">Passed</div>
+              </div>
+              <div
+                className="rounded-[24px] p-3.5 text-center space-y-0.5"
+                style={{
+                  backgroundColor: 'var(--m3-error-container)',
+                  color: 'var(--m3-on-error-container)',
+                }}
+              >
+                <div className="text-[22px] font-extrabold font-display leading-none tabular-nums-expressive">
+                  {failedCount}
+                </div>
+                <div className="text-[10.5px] font-bold opacity-85">Failed</div>
+              </div>
+              <div
+                className="rounded-[24px] p-3.5 text-center space-y-0.5"
+                style={{
+                  backgroundColor: 'var(--m3-tertiary-container)',
+                  color: 'var(--m3-on-tertiary-container)',
+                }}
+              >
+                <div className="text-[22px] font-extrabold font-display leading-none tabular-nums-expressive">
+                  {pendingCount}
+                </div>
+                <div className="text-[10.5px] font-bold opacity-85">Pending</div>
+              </div>
+            </div>
+
+            {/* Anytime Log Past Result CTA */}
+            <button
+              type="button"
+              onClick={() => openLogPast('B')}
+              className="w-full h-12 rounded-[22px] text-[13px] font-bold flex items-center justify-center gap-2 press-scale shadow-sm"
+              style={{
+                backgroundColor: 'var(--m3-primary)',
+                color: 'var(--m3-on-primary)',
+              }}
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              Log past result or attempt
+            </button>
+
             {/* Tap-to-filter pill bar: All + sessions with logged papers */}
             {sessionsWithEntries.length > 0 && (
               <div className="flex items-center gap-1.5 overflow-x-auto phone-scroll pb-0.5">
@@ -622,11 +709,11 @@ export function SessionsScreen({
                   style={{
                     backgroundColor:
                       resultsFilter === 'all'
-                        ? 'var(--m3-primary)'
+                        ? 'var(--m3-primary-container)'
                         : 'var(--m3-surface-container-high)',
                     color:
                       resultsFilter === 'all'
-                        ? 'var(--m3-on-primary)'
+                        ? 'var(--m3-on-primary-container)'
                         : 'var(--m3-on-surface)',
                   }}
                 >
@@ -645,9 +732,11 @@ export function SessionsScreen({
                       className="h-9 px-3.5 rounded-full text-[12px] font-semibold shrink-0 whitespace-nowrap press-scale transition-all"
                       style={{
                         backgroundColor: active
-                          ? 'var(--m3-primary)'
+                          ? 'var(--m3-primary-container)'
                           : 'var(--m3-surface-container-high)',
-                        color: active ? 'var(--m3-on-primary)' : 'var(--m3-on-surface)',
+                        color: active
+                          ? 'var(--m3-on-primary-container)'
+                          : 'var(--m3-on-surface)',
                       }}
                     >
                       {s.name} ({s.entries.length})
@@ -657,102 +746,134 @@ export function SessionsScreen({
               </div>
             )}
 
-            <div
-              className="rounded-[26px] p-4 space-y-2.5"
-              style={{backgroundColor: 'var(--m3-surface-container-low)'}}
-            >
-              <div className="flex items-center justify-between px-1">
-                <h3 className="text-[16px] font-bold font-display">
-                  {resultsFilter === 'all'
-                    ? 'All logged results'
-                    : `${state.sessions.find((s) => s.id === resultsFilter)?.name || 'Session'} results`}
-                </h3>
-                <span className="text-[11.5px]" style={{color: 'var(--m3-on-surface-variant)'}}>
-                  {filteredRows.length} {filteredRows.length === 1 ? 'paper' : 'papers'}
-                </span>
-              </div>
-
-              {filteredRows.length === 0 ? (
-                <div
-                  className="rounded-[20px] py-8 px-4 text-center space-y-1.5"
-                  style={{
-                    backgroundColor: 'var(--m3-surface-container-lowest)',
-                    color: 'var(--m3-on-surface-variant)',
-                  }}
-                >
-                  <div className="text-[14px] font-bold" style={{color: 'var(--m3-on-surface)'}}>
-                    No logged results yet
-                  </div>
-                  <div className="text-[12px]">
-                    Add papers to a session to log attempts and track your results here.
-                  </div>
+            {/* Expressive Result Cards */}
+            {filteredRows.length === 0 ? (
+              <div
+                className="rounded-[28px] py-10 px-5 text-center space-y-2"
+                style={{
+                  backgroundColor: 'var(--m3-surface-container-low)',
+                  color: 'var(--m3-on-surface-variant)',
+                }}
+              >
+                <Award className="w-8 h-8 mx-auto opacity-45" />
+                <div className="text-[15px] font-bold font-display" style={{color: 'var(--m3-on-surface)'}}>
+                  No logged results yet
                 </div>
-              ) : (
-                <div className="space-y-2">
-                  {filteredRows.map(({session, entry}) => {
-                    const paper = PAPER_BY_ID[entry.paperId];
-                    if (!paper) return null;
-                    const gradeMeta = entry.grade ? GRADE_DEFS[entry.grade] : null;
-                    return (
+                <div className="text-[12px]">
+                  Log any passed, failed, or pending exam attempt anytime using the button above.
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {filteredRows.map(({session, entry}) => {
+                  const paper = PAPER_BY_ID[entry.paperId];
+                  if (!paper) return null;
+                  const gradeMeta = entry.grade ? GRADE_DEFS[entry.grade] : null;
+                  const isSuccess =
+                    entry.status === 'graded' &&
+                    gradeMeta &&
+                    (gradeMeta.tone === 'success' ||
+                      (entry.grade === 'cn' && entry.conversionCompleted));
+                  const isDanger = entry.status === 'graded' && gradeMeta?.tone === 'danger';
+                  const isWarning =
+                    entry.status === 'pending' ||
+                    (entry.status === 'graded' && gradeMeta?.tone === 'warning');
+
+                  const badgeBg = isSuccess
+                    ? 'var(--m3-success)'
+                    : isDanger
+                    ? 'var(--m3-error)'
+                    : isWarning
+                    ? 'var(--m3-tertiary)'
+                    : 'var(--m3-primary)';
+                  const badgeFg = isSuccess
+                    ? 'var(--m3-on-success)'
+                    : isDanger
+                    ? 'var(--m3-on-error)'
+                    : isWarning
+                    ? 'var(--m3-on-tertiary)'
+                    : 'var(--m3-on-primary)';
+                  const cardBg = isSuccess
+                    ? 'color-mix(in srgb, var(--m3-success-container) 62%, var(--m3-surface-container-low))'
+                    : isDanger
+                    ? 'color-mix(in srgb, var(--m3-error-container) 62%, var(--m3-surface-container-low))'
+                    : isWarning
+                    ? 'color-mix(in srgb, var(--m3-tertiary-container) 55%, var(--m3-surface-container-low))'
+                    : 'var(--m3-surface-container-low)';
+
+                  return (
+                    <div
+                      key={`${session.id}-${entry.paperId}`}
+                      className="rounded-[24px] p-3.5 flex items-center gap-3"
+                      style={{backgroundColor: cardBg}}
+                    >
                       <button
-                        key={`${session.id}-${entry.paperId}`}
                         type="button"
                         onClick={() => {
                           triggerHaptic('tap', 10);
                           setGradeModal({sessionId: session.id, paperId: entry.paperId});
                         }}
-                        className="w-full text-left p-3.5 rounded-[20px] flex items-center justify-between gap-2.5 press-scale transition-colors"
-                        style={{
-                          backgroundColor:
-                            entry.status === 'graded' && gradeMeta
-                              ? gradeMeta.tone === 'success'
-                                ? 'color-mix(in srgb, var(--m3-success-container) 55%, var(--m3-surface-container-lowest))'
-                                : gradeMeta.tone === 'danger'
-                                ? 'color-mix(in srgb, var(--m3-error-container) 55%, var(--m3-surface-container-lowest))'
-                                : gradeMeta.tone === 'warning'
-                                ? 'color-mix(in srgb, var(--m3-tertiary-container) 55%, var(--m3-surface-container-lowest))'
-                                : 'var(--m3-surface-container-lowest)'
-                              : 'var(--m3-surface-container-lowest)',
-                        }}
+                        className="flex-1 min-w-0 flex items-center gap-3 text-left press-scale"
                       >
-                        <div className="min-w-0 flex-1">
-                          <div className="text-[13.5px] font-semibold leading-snug">
+                        <div
+                          className="w-11 h-11 rounded-[16px] flex items-center justify-center shrink-0 font-display font-extrabold text-[15px]"
+                          style={{backgroundColor: badgeBg, color: badgeFg}}
+                        >
+                          {entry.status === 'graded' && gradeMeta ? (
+                            gradeMeta.code
+                          ) : entry.status === 'pending' ? (
+                            <Clock className="w-5 h-5" />
+                          ) : (
+                            <Calendar className="w-5 h-5" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="text-[14px] font-bold leading-snug break-words">
                             {paper.name}
                           </div>
                           <div
-                            className="text-[11px] mt-0.5"
+                            className="text-[11.5px] font-medium"
                             style={{color: 'var(--m3-on-surface-variant)'}}
                           >
                             {session.name} · {paper.level}
                           </div>
+                          <div
+                            className="text-[11.5px] font-bold"
+                            style={{color: badgeBg}}
+                          >
+                            {entry.status === 'graded' && gradeMeta
+                              ? entry.grade === 'cn' && entry.conversionCompleted
+                                ? 'Converted (cn)'
+                                : formatGradeFull(entry.grade!)
+                              : entry.status === 'pending'
+                              ? 'Result pending'
+                              : 'Planned'}
+                          </div>
                         </div>
-                        <span
-                          className="text-[11.5px] font-bold shrink-0 text-right max-w-[140px] leading-snug"
-                          style={{
-                            color:
-                              entry.status === 'graded' && gradeMeta
-                                ? gradeMeta.tone === 'success'
-                                  ? 'var(--m3-success)'
-                                  : gradeMeta.tone === 'danger'
-                                  ? 'var(--m3-error)'
-                                  : 'var(--m3-tertiary)'
-                                : 'var(--m3-primary)',
-                          }}
-                        >
-                          {entry.status === 'graded' && gradeMeta
-                            ? entry.grade === 'cn' && entry.conversionCompleted
-                              ? 'Converted (cn)'
-                              : formatGradeFull(entry.grade!)
-                            : entry.status === 'pending'
-                            ? 'Result pending'
-                            : 'Planned'}
-                        </span>
                       </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('tap', 8);
+                          setConfirmRemoveEntry({
+                            sessionId: session.id,
+                            paperId: entry.paperId,
+                            paperName: paper.name,
+                            sessionName: session.name,
+                          });
+                        }}
+                        className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 opacity-75 hover:opacity-100 press-scale"
+                        style={{color: 'var(--m3-error)'}}
+                        aria-label={`Delete ${paper.name} result`}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         );
       })()}
@@ -771,6 +892,27 @@ export function SessionsScreen({
             <strong style={{color: 'var(--m3-on-surface)'}}>Not appeared</strong> never count as
             a failure.
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('tap', 10);
+              setPastSessionLabel(state.pastPaperSessions[0] || 'Unknown Session');
+              setPastPaperId(ICAB_PAPERS[0].id);
+              setPastGradeChoice('C');
+              setPastNoteInput('');
+              setPastNotes([]);
+              setLogPastOpen(true);
+            }}
+            className="w-full h-11 rounded-[20px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 press-scale"
+            style={{
+              backgroundColor: 'var(--m3-error-container)',
+              color: 'var(--m3-on-error-container)',
+            }}
+          >
+            <Plus className="w-4 h-4 stroke-[2.5]" />
+            Log past failed attempt &amp; shame notes
+          </button>
 
           {shameEntries.length === 0 ? (
             <div
@@ -850,8 +992,17 @@ export function SessionsScreen({
                         </span>
                         <button
                           type="button"
-                          onClick={() => onDeleteImprovement(session.id, entry.paperId, pt.id)}
-                          className="p-1 opacity-55 hover:opacity-100"
+                          onClick={() => {
+                            triggerHaptic('tap', 8);
+                            setConfirmDeletePoint({
+                              sessionId: session.id,
+                              paperId: entry.paperId,
+                              pointId: pt.id,
+                              text: pt.text,
+                            });
+                          }}
+                          className="p-1 opacity-65 hover:opacity-100 press-scale"
+                          style={{color: 'var(--m3-error)'}}
                           aria-label="Delete point"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1157,8 +1308,16 @@ export function SessionsScreen({
                 <button
                   type="button"
                   onClick={() => {
-                    onRemoveEntry(gradeModal.sessionId, gradeModal.paperId);
+                    triggerHaptic('tap', 8);
+                    const p = PAPER_BY_ID[gradeModal.paperId];
+                    const s = state.sessions.find((ses) => ses.id === gradeModal.sessionId);
                     setGradeModal(null);
+                    setConfirmRemoveEntry({
+                      sessionId: gradeModal.sessionId,
+                      paperId: gradeModal.paperId,
+                      paperName: p?.name || 'paper',
+                      sessionName: s?.name || 'this session',
+                    });
                   }}
                   className="w-full h-10 rounded-full text-[12px] font-semibold press-scale"
                   style={{color: 'var(--m3-error)'}}
@@ -1422,6 +1581,274 @@ export function SessionsScreen({
         cancelLabel="Keep"
         destructive
       />
+
+      <M3ConfirmDialog
+        open={Boolean(confirmDeletePoint)}
+        onClose={() => setConfirmDeletePoint(null)}
+        onConfirm={() => {
+          if (confirmDeletePoint) {
+            onDeleteImprovement(
+              confirmDeletePoint.sessionId,
+              confirmDeletePoint.paperId,
+              confirmDeletePoint.pointId
+            );
+          }
+        }}
+        icon={<Trash2 className="w-6 h-6" />}
+        title="Delete improvement note?"
+        message={`Remove "${confirmDeletePoint?.text || 'this note'}" from your improvement checklist?`}
+        confirmLabel="Delete"
+        cancelLabel="Keep"
+        destructive
+      />
+
+      {/* Anytime Log Past Result / Failed Attempt Sheet */}
+      {(() => {
+        const isShameGrade =
+          pastGradeChoice !== 'pending' && Boolean(GRADE_DEFS[pastGradeChoice]?.goesToHallOfShame);
+        const pastSessionOptions: M3SelectOption[] = (() => {
+          const unique = Array.from(
+            new Set([
+              'Unknown Session',
+              ...state.sessions.map((s) => s.name),
+              ...state.pastPaperSessions,
+            ])
+          );
+          return unique.map((name) => ({value: name, label: name}));
+        })();
+        const pastPaperOptions: M3SelectOption[] = ICAB_PAPERS.map((p) => ({
+          value: p.id,
+          label: p.name,
+          subtitle: `${p.level} Level`,
+        }));
+        const pastGradeOptions: M3SelectOption<string>[] = [
+          ...GRADE_ORDER.map((g) => ({
+            value: g,
+            label: formatGradeFull(g),
+            subtitle: GRADE_DEFS[g].goesToHallOfShame
+              ? 'Adds to Hall of Shame with improvement notes'
+              : GRADE_DEFS[g].countsAsPassed
+              ? 'Counts toward papers passed'
+              : g === 'F'
+              ? 'Recorded without counting as a failure'
+              : 'Counts as passed once conversion is complete',
+            tone:
+              GRADE_DEFS[g].tone === 'success'
+                ? ('success' as const)
+                : GRADE_DEFS[g].tone === 'danger'
+                ? ('danger' as const)
+                : GRADE_DEFS[g].tone === 'warning'
+                ? ('warning' as const)
+                : ('neutral' as const),
+          })),
+          {
+            value: 'pending',
+            label: 'Result pending',
+            subtitle: 'Waiting for ICAB official publication',
+            tone: 'warning',
+          },
+        ];
+
+        const inferSessionIso = (name: string): string => {
+          const lower = name.toLowerCase();
+          if (lower.includes('unknown')) return '2020-01-01';
+          const yMatch = name.match(/(20\d{2})/);
+          const year = yMatch ? yMatch[1] : '2025';
+          const monthMap: [string, string][] = [
+            ['jan', '01'], ['feb', '02'], ['mar', '03'], ['apr', '04'],
+            ['may', '05'], ['jun', '06'], ['jul', '07'], ['aug', '08'],
+            ['sep', '09'], ['oct', '10'], ['nov', '11'], ['dec', '12'],
+          ];
+          const found = monthMap.find(([m]) => lower.includes(m));
+          return `${year}-${found ? found[1] : '06'}-01`;
+        };
+
+        const handleSavePastResult = () => {
+          const sessionName = pastSessionLabel.trim() || 'Unknown Session';
+          const existing = state.sessions.find(
+            (s) => s.name.toLowerCase() === sessionName.toLowerCase()
+          );
+          const sessionId = existing
+            ? existing.id
+            : onAddSession(sessionName, inferSessionIso(sessionName), false);
+
+          const pendingNote = pastNoteInput.trim();
+          const finalNotes = isShameGrade
+            ? [...pastNotes, ...(pendingNote ? [pendingNote] : [])]
+            : [];
+
+          onUpsertEntry(sessionId, pastPaperId, {
+            status: pastGradeChoice === 'pending' ? 'pending' : 'graded',
+            grade: pastGradeChoice === 'pending' ? undefined : pastGradeChoice,
+            initialImprovementPoints: finalNotes,
+          });
+          setPastNoteInput('');
+          setPastNotes([]);
+          setLogPastOpen(false);
+          if (isShameGrade) {
+            setTab('shame');
+          } else {
+            setTab('results');
+          }
+        };
+
+        return (
+          <>
+            <PhoneBottomSheet
+              open={logPastOpen}
+              onClose={() => setLogPastOpen(false)}
+              title="Log past result"
+              subtitle="Record a passed, pending, or failed attempt anytime"
+              footer={
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setLogPastOpen(false)}
+                    className="px-4 py-2 text-sm font-medium rounded-full"
+                    style={{color: 'var(--m3-primary)'}}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSavePastResult}
+                    className="px-5 py-2 text-sm font-bold rounded-full press-scale"
+                    style={{
+                      backgroundColor: isShameGrade ? 'var(--m3-error)' : 'var(--m3-primary)',
+                      color: isShameGrade ? 'var(--m3-on-error)' : 'var(--m3-on-primary)',
+                    }}
+                  >
+                    Save record
+                  </button>
+                </>
+              }
+            >
+              <div className="space-y-3 py-1">
+                <M3PickerField
+                  label="Exam session"
+                  value={pastSessionLabel}
+                  onClick={() => setPastPicker('session')}
+                />
+                <M3PickerField
+                  label="Paper"
+                  value={PAPER_BY_ID[pastPaperId]?.name || 'Select paper'}
+                  onClick={() => setPastPicker('paper')}
+                />
+                <M3PickerField
+                  label="Result / grade"
+                  value={
+                    pastGradeChoice === 'pending'
+                      ? 'Result pending'
+                      : formatGradeFull(pastGradeChoice)
+                  }
+                  onClick={() => setPastPicker('grade')}
+                />
+
+                {isShameGrade && (
+                  <div
+                    className="rounded-[22px] p-3.5 space-y-2.5"
+                    style={{
+                      backgroundColor: 'color-mix(in srgb, var(--m3-error-container) 50%, var(--m3-surface-container-high))',
+                    }}
+                  >
+                    <div className="text-[12px] font-bold" style={{color: 'var(--m3-error)'}}>
+                      Shame / improvement notes (optional)
+                    </div>
+                    {pastNotes.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {pastNotes.map((n, idx) => (
+                          <span
+                            key={`${n}-${idx}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-semibold"
+                            style={{
+                              backgroundColor: 'var(--m3-surface-container-lowest)',
+                              color: 'var(--m3-on-surface)',
+                            }}
+                          >
+                            {n}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPastNotes((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              aria-label="Remove note"
+                            >
+                              <X className="w-3 h-3 opacity-65" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={pastNoteInput}
+                        onChange={(e) => setPastNoteInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && pastNoteInput.trim()) {
+                            triggerHaptic('tap', 8);
+                            setPastNotes((prev) => [...prev, pastNoteInput.trim()]);
+                            setPastNoteInput('');
+                          }
+                        }}
+                        placeholder="What went wrong or needs revision?"
+                        className="flex-1 h-10 px-3 rounded-[14px] text-[12px] outline-none"
+                        style={{backgroundColor: 'var(--m3-surface-container-lowest)'}}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!pastNoteInput.trim()) return;
+                          triggerHaptic('tap', 8);
+                          setPastNotes((prev) => [...prev, pastNoteInput.trim()]);
+                          setPastNoteInput('');
+                        }}
+                        className="h-10 px-3.5 rounded-full text-[11.5px] font-bold press-scale shrink-0"
+                        style={{backgroundColor: 'var(--m3-error)', color: 'var(--m3-on-error)'}}
+                      >
+                        Add
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </PhoneBottomSheet>
+
+            <M3SelectSheet
+              open={pastPicker === 'session'}
+              onClose={() => setPastPicker(null)}
+              title="Pick exam session"
+              subtitle="Choose from your universal list or create a new session"
+              options={pastSessionOptions}
+              value={pastSessionLabel}
+              searchable
+              allowCustom
+              customButtonLabel="Create new session"
+              customDialogTitle="New exam session"
+              customPlaceholder="e.g., May 2024"
+              onAddCustom={(name) => onAddSessionLabel?.(name)}
+              onSelect={(val) => setPastSessionLabel(val)}
+            />
+            <M3SelectSheet
+              open={pastPicker === 'paper'}
+              onClose={() => setPastPicker(null)}
+              title="Pick ICAB paper"
+              options={pastPaperOptions}
+              value={pastPaperId}
+              searchable
+              onSelect={(val) => setPastPaperId(val)}
+            />
+            <M3SelectSheet
+              open={pastPicker === 'grade'}
+              onClose={() => setPastPicker(null)}
+              title="Select result / grade"
+              options={pastGradeOptions}
+              value={pastGradeChoice}
+              onSelect={(val) => setPastGradeChoice(val as ICABGrade | 'pending')}
+            />
+          </>
+        );
+      })()}
     </div>
   );
 }

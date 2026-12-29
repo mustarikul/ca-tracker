@@ -19,6 +19,7 @@ import {PAPER_BY_ID} from './data/icabCurriculum';
 import {useTrackerStore} from './store/useTrackerStore';
 import {AppTab, PaperLevel} from './types/icab';
 import {runTopBackHandler} from './utils/backStack';
+import {triggerHaptic} from './utils/haptics';
 import {
   computeArticleshipSummary,
   formatDisplayDate,
@@ -129,12 +130,6 @@ export default function App() {
           onUpdateArticleship={store.updateArticleshipDates}
           onToggleArticleshipConfirm={store.toggleArticleshipConfirm}
           onUpdateSessionDate={store.updateUpcomingSessionDate}
-          onStartQuickFocus={() => {
-            if (!store.state.focusTimer.running) {
-              store.startPauseFocusTimer();
-            }
-            setActiveTab('study');
-          }}
         />
       )}
 
@@ -170,6 +165,7 @@ export default function App() {
           onAddSession={(name, startDate, isUpcoming) =>
             store.addExamSession(name, startDate, Boolean(isUpcoming))
           }
+          onAddSessionLabel={store.addPastPaperSession}
           onSetActiveUpcoming={store.setActiveUpcomingSession}
           onAddImprovement={store.addImprovementPoint}
           onToggleImprovement={store.toggleImprovementPoint}
@@ -204,6 +200,10 @@ export default function App() {
           onSetTheme={store.setThemeMode}
           onSetColorPalette={store.setColorPalette}
           onUpdateReleaseConfig={store.updateReleaseConfig}
+          onAddSessionLabel={store.addPastPaperSession}
+          onRenameSessionLabel={store.renamePastPaperSession}
+          onReorderSessionLabel={store.reorderPastPaperSession}
+          onDeleteSessionLabel={store.deleteUniversalSession}
           onExport={store.exportJson}
           onImport={store.importJson}
           onReopenSetup={store.reopenFirstTimeSetup}
@@ -240,7 +240,10 @@ export default function App() {
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setActiveTab(item.id)}
+                    onClick={() => {
+                      if (item.id !== activeTab) triggerHaptic('tap', 8);
+                      setActiveTab(item.id);
+                    }}
                     className={`relative flex-1 h-12 rounded-full flex flex-col items-center justify-center gap-0.5 transition-all motion-spring press-scale ${
                       active ? 'font-bold' : 'font-medium opacity-75'
                     }`}
@@ -347,8 +350,8 @@ export default function App() {
             <WidgetsShowcase
               state={store.state}
               onNavigatePhone={setActiveTab}
-              onStartPauseTimer={store.startPauseFocusTimer}
-              onResetTimer={store.resetFocusTimer}
+              onStartPauseTimer={() => store.startPauseFocusTimer()}
+              onResetTimer={() => store.resetFocusTimer()}
             />
           </div>
         </div>

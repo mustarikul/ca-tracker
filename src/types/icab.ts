@@ -144,6 +144,16 @@ export interface StudyLogEntry {
 
 export type FocusMode = 'pomodoro' | 'deepWork' | 'stopwatch';
 
+export interface FocusModeClock {
+  running: boolean;
+  targetMinutes: number;
+  /** Epoch ms when the current active stretch began */
+  startedAt: number | null;
+  /** Accumulated ms from paused stretches */
+  accumulatedMs: number;
+  isBreak: boolean;
+}
+
 export interface FocusTimerState {
   running: boolean;
   mode: FocusMode;
@@ -201,8 +211,10 @@ export interface TrackerState {
   studyLogs: StudyLogEntry[];
   /** User-added study materials tracked outside base syllabus preparation */
   additionalMaterials: AdditionalMaterial[];
-  /** Running wall-clock focus timer */
+  /** Active focus timer mirrored for widgets, status bar & notifications */
   focusTimer: FocusTimerState;
+  /** Independent running clock state per focus method (pomodoro / deepWork / stopwatch) */
+  focusTimers: Record<FocusMode, FocusModeClock>;
   /** Live study timer lock-screen notifications preference */
   studyNotificationsEnabled: boolean;
   /** Theme & interaction preferences (motion is always Expressive) */

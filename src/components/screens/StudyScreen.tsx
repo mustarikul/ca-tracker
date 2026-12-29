@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import {ICAB_PAPERS, PAPER_BY_ID} from '../../data/icabCurriculum';
-import {triggerHaptic} from '../../store/useTrackerStore';
+import {triggerHaptic} from '../../utils/haptics';
 import {
   ChapterPart,
   FocusMode,
@@ -34,7 +34,12 @@ import {
   formatDurationCompact,
   todayISO,
 } from '../../utils/calculations';
-import {ExpressiveProgress, PhoneBottomSheet, WavyProgress} from '../m3/M3Controls';
+import {
+  ExpressiveProgress,
+  M3SegmentedTabs,
+  PhoneBottomSheet,
+  WavyProgress,
+} from '../m3/M3Controls';
 import {
   M3DatePickerSheet,
   M3DurationPickerSheet,
@@ -62,9 +67,13 @@ interface StudyScreenProps {
     note?: string;
     isBreak?: boolean;
   }) => void;
-  onStartPause: () => void;
-  onReset: () => void;
-  onCompleteFocusWithObjectives: (completedIds: string[], noteOverride?: string) => number;
+  onStartPause: (mode?: FocusMode) => void;
+  onReset: (mode?: FocusMode) => void;
+  onCompleteFocusWithObjectives: (
+    completedIds: string[],
+    noteOverride?: string,
+    mode?: FocusMode
+  ) => number;
   onSetStudyNotificationsEnabled: (enabled: boolean) => void;
   onAddLog: (entry: Omit<StudyLogEntry, 'id' | 'createdAt'>) => void;
   onUpdateLog: (id: string, patch: Partial<Omit<StudyLogEntry, 'id' | 'createdAt'>>) => void;
@@ -129,7 +138,11 @@ export function StudyScreen({
   const [subTab, setSubTab] = useState<'focus' | 'logs'>('focus');
   const [tickNow, setTickNow] = useState(() => Date.now());
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const autoPromptedRef = useRef(false);
+  const autoPromptedRef = useRef<Record<FocusMode, boolean>>({
+    pomodoro: false,
+    deepWork: false,
+    stopwatch: false,
+  });
 
   // Android POST_NOTIFICATIONS runtime permission state
   const isNativeAndroid =
@@ -214,14 +227,39 @@ export function StudyScreen({
   }, [onSetStudyNotificationsEnabled]);
 
   const ft = state.focusTimer;
+  const modeClock = state.focusTimers?.[ft.mode] || {
+    running: ft.running,
+    targetMinutes: ft.targetMinutes,
+    startedAt: ft.startedAt,
+    accumulatedMs: ft.accumulatedMs,
+    isBreak: ft.isBreak,
+  };
   const elapsedMs =
-    ft.accumulatedMs + (ft.running && ft.startedAt ? Math.max(0, tickNow - ft.startedAt) : 0);
-  const targetMs = ft.targetMinutes * 60 * 1000;
+    modeClock.accumulatedMs +
+    (modeClock.running && modeClock.startedAt ? Math.max(0, tickNow - modeClock.startedAt) : 0);
+  const targetMs = modeClock.targetMinutes * 60 * 1000;
   const displayMs = ft.mode === 'stopwatch' ? elapsedMs : Math.max(0, targetMs - elapsedMs);
   const focusProgress =
     ft.mode === 'stopwatch'
-      ? Math.min(100, (elapsedMs / (60 * 60 * 1000)) * 100)
+      ? ((elapsedMs % 60000) / 60000) * 100
       : Math.min(100, (elapsedMs / Math.max(1, targetMs)) * 100);
+  const elapsedMinutesCount = Math.floor(elapsedMs / 60000) + 1;
+  const etaTimeLabel =
+    ft.mode === 'deepWork' && modeClock.running && displayMs > 0
+      ? new Date(tickNow + displayMs).toLocaleTimeString('en-GB', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        })
+      : null;
+  const stopwatchStartedLabel =
+    ft.mode === 'stopwatch' && modeClock.running && modeClock.startedAt
+      ? new Date(modeClock.startedAt - modeClock.accumulatedMs).toLocaleTimeString('en-GB', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        })
+      : null;
 
   const statuses = useMemo(() => computePaperStatuses(state.sessions), [state.sessions]);
   const studyablePapers = useMemo(
@@ -274,27 +312,32 @@ export function StudyScreen({
     return new Set(activePaperPrep.pastPapers);
   }, [activePaperPrep, activeRoundNo]);
 
-  // Trigger wrap-up sheet automatically when a countdown hits 00:00
+  // Trigger wrap-up sheet automatically when the active countdown hits 00:00
   useEffect(() => {
     if (ft.mode === 'stopwatch') {
-      autoPromptedRef.current = false;
+      autoPromptedRef.current.stopwatch = false;
       return;
     }
-    if (ft.running && elapsedMs >= targetMs && targetMs > 0 && !autoPromptedRef.current) {
-      autoPromptedRef.current = true;
-      onStartPause(); // pause at 0
+    if (
+      modeClock.running &&
+      elapsedMs >= targetMs &&
+      targetMs > 0 &&
+      !autoPromptedRef.current[ft.mode]
+    ) {
+      autoPromptedRef.current[ft.mode] = true;
+      onStartPause(ft.mode); // pause only this mode at 0
       setWrapCheckedIds([]);
       setWrapNote(ft.note || '');
       setWrapOpen(true);
     }
-  }, [ft.mode, ft.running, ft.note, elapsedMs, targetMs, onStartPause]);
+  }, [ft.mode, modeClock.running, ft.note, elapsedMs, targetMs, onStartPause]);
 
-  // Reset autoPrompt guard when timer resets
+  // Reset per-mode autoPrompt guard when that mode resets
   useEffect(() => {
     if (elapsedMs === 0) {
-      autoPromptedRef.current = false;
+      autoPromptedRef.current[ft.mode] = false;
     }
-  }, [elapsedMs]);
+  }, [elapsedMs, ft.mode]);
 
   // Live notification sync inside Android APK
   const notificationsActive = state.studyNotificationsEnabled && (!isNativeAndroid || notifGranted);
@@ -306,7 +349,7 @@ export function StudyScreen({
       bridge.cancelStudyNotification?.();
       return;
     }
-    if (activeFocusPaper && (ft.running || elapsedMs >= 1000)) {
+    if (activeFocusPaper && (modeClock.running || elapsedMs >= 1000)) {
       const objLabel =
         ft.objectives.length > 0
           ? `${ft.objectives.length} objective${ft.objectives.length > 1 ? 's' : ''}`
@@ -316,14 +359,14 @@ export function StudyScreen({
           activeFocusPaper.name,
           objLabel,
           formatClock(displayMs),
-          ft.running
+          modeClock.running
         );
       } catch {
         // ignore bridge failures
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ft.running, clockSecKey, ft.paperId, ft.kind, ft.objectives.length, notificationsActive, activeFocusPaper]);
+  }, [modeClock.running, clockSecKey, ft.mode, ft.paperId, ft.kind, ft.objectives.length, notificationsActive, activeFocusPaper]);
 
   // Toggle pill for live notifications (replaces old preview pill)
   const handleToggleNotifications = () => {
@@ -350,8 +393,8 @@ export function StudyScreen({
   };
 
   const handleOpenWrapSheet = () => {
-    if (ft.running) {
-      onStartPause(); // pause while reviewing objectives
+    if (modeClock.running) {
+      onStartPause(ft.mode); // pause only the active mode while reviewing objectives
     }
     setWrapCheckedIds([]); // Intentionally start unchecked so user confirms what they truly completed
     setWrapNote(ft.note || '');
@@ -359,7 +402,7 @@ export function StudyScreen({
   };
 
   const handleConfirmWrap = () => {
-    const mins = onCompleteFocusWithObjectives(wrapCheckedIds, wrapNote);
+    const mins = onCompleteFocusWithObjectives(wrapCheckedIds, wrapNote, ft.mode);
     const doneCount = wrapCheckedIds.length;
     setWrapOpen(false);
     showToast(
@@ -370,9 +413,8 @@ export function StudyScreen({
   };
 
   const handleResetTimer = () => {
-    autoPromptedRef.current = false;
-    window.CATrackerBridge?.cancelStudyNotification?.();
-    onReset();
+    autoPromptedRef.current[ft.mode] = false;
+    onReset(ft.mode);
   };
 
   // Objective helpers (scoped to activeFocusPaper; chapters, past papers, and extra can be combined)
@@ -604,7 +646,7 @@ export function StudyScreen({
   };
 
   const draftChapter = draftPaper.chapters.find((c) => c.no === draftChapterNo);
-  const isCustomPreset = !PRESET_TARGETS.includes(ft.targetMinutes);
+  const isCustomPreset = !PRESET_TARGETS.includes(modeClock.targetMinutes);
 
   const chapterObjCount = ft.objectives.filter((o) => o.kind === 'chapterPart').length;
   const pastObjCount = ft.objectives.filter(
@@ -638,38 +680,15 @@ export function StudyScreen({
       </div>
 
       {/* Sub-tabs: Focus / Logs */}
-      <div
-        className="grid grid-cols-2 p-1 rounded-full gap-1"
-        style={{backgroundColor: 'var(--m3-surface-container-high)'}}
-      >
-        {(
-          [
-            {id: 'focus', label: 'Focus'},
-            {id: 'logs', label: `Logs (${state.studyLogs.length})`},
-          ] as const
-        ).map((item) => {
-          const active = subTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                triggerHaptic('tap', 8);
-                setSubTab(item.id);
-              }}
-              className="h-9 rounded-full text-[12.5px] font-bold transition-all press-scale whitespace-nowrap"
-              style={{
-                backgroundColor: active
-                  ? 'var(--m3-surface-container-lowest)'
-                  : 'transparent',
-                color: active ? 'var(--m3-on-surface)' : 'var(--m3-on-surface-variant)',
-              }}
-            >
-              {item.label}
-            </button>
-          );
-        })}
-      </div>
+      <M3SegmentedTabs
+        options={[
+          {id: 'focus', label: 'Focus'},
+          {id: 'logs', label: `Logs (${state.studyLogs.length})`},
+        ]}
+        value={subTab}
+        onChange={(id) => setSubTab(id)}
+        size="sm"
+      />
 
       {toastMsg && (
         <div
@@ -702,59 +721,51 @@ export function StudyScreen({
           </div>
         ) : (
         <div className="space-y-4">
-          {/* Focus Mode Selector */}
-          <div className="grid grid-cols-3 gap-2">
-            {(
-              [
-                {id: 'pomodoro', label: 'Pomodoro'},
-                {id: 'deepWork', label: 'Deep Flow'},
-                {id: 'stopwatch', label: 'Stopwatch'},
-              ] as const
-            ).map((m) => {
-              const active = ft.mode === m.id;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('tap', 8);
-                    onSetFocusConfig({
-                      mode: m.id,
-                      targetMinutes:
-                        m.id === 'pomodoro' ? 25 : m.id === 'deepWork' ? 50 : ft.targetMinutes,
-                    });
-                  }}
-                  className="h-10 rounded-full text-[12px] font-bold transition-all press-scale"
-                  style={{
-                    backgroundColor: active
-                      ? 'var(--m3-primary)'
-                      : 'var(--m3-surface-container-high)',
-                    color: active
-                      ? 'var(--m3-on-primary)'
-                      : 'var(--m3-on-surface-variant)',
-                  }}
-                >
-                  {m.label}
-                </button>
-              );
-            })}
-          </div>
+          {/* Independent Focus Mode Selector (dot shows any mode running in the background) */}
+          <M3SegmentedTabs<FocusMode>
+            options={[
+              {
+                id: 'pomodoro',
+                label: 'Pomodoro',
+                badgeDot: Boolean(state.focusTimers?.pomodoro?.running && ft.mode !== 'pomodoro'),
+              },
+              {
+                id: 'deepWork',
+                label: 'Deep Flow',
+                badgeDot: Boolean(state.focusTimers?.deepWork?.running && ft.mode !== 'deepWork'),
+              },
+              {
+                id: 'stopwatch',
+                label: 'Stopwatch',
+                badgeDot: Boolean(state.focusTimers?.stopwatch?.running && ft.mode !== 'stopwatch'),
+              },
+            ]}
+            value={ft.mode}
+            onChange={(m) => onSetFocusConfig({mode: m})}
+            variant="primary"
+          />
 
-          {/* Clean, calm Material 3 Expressive Timer Hero */}
+          {/* Calm Material 3 Expressive Timer Hero with Mode-Specific Progress Visuals */}
           <div
             className="rounded-[32px] px-5 pt-6 pb-5 flex flex-col items-center text-center transition-colors duration-300"
             style={{
-              backgroundColor: ft.running
+              backgroundColor: modeClock.running
                 ? 'var(--m3-primary-container)'
                 : 'var(--m3-surface-container-low)',
-              color: ft.running
+              color: modeClock.running
                 ? 'var(--m3-on-primary-container)'
                 : 'var(--m3-on-surface)',
             }}
           >
             {/* Subtle status line */}
             <div className="flex items-center gap-2 text-[11.5px] font-bold opacity-80">
-              <span>{ft.running ? `Focusing · ${modeLabel}` : elapsedMs > 0 ? 'Paused' : modeLabel}</span>
+              <span>
+                {modeClock.running
+                  ? `Focusing · ${modeLabel}`
+                  : elapsedMs > 0
+                  ? `Paused · ${modeLabel}`
+                  : modeLabel}
+              </span>
               <span aria-hidden="true">·</span>
               <span className="truncate max-w-[160px]">{activeFocusPaper.shortName}</span>
             </div>
@@ -764,29 +775,95 @@ export function StudyScreen({
               {formatClock(displayMs)}
             </div>
 
-            {/* Single clean horizontal progress bar (gentle wave while actively running countdown) */}
-            <div className="w-full max-w-[290px] mb-4">
-              {ft.running && ft.mode !== 'stopwatch' ? (
-                <WavyProgress
-                  value={focusProgress}
-                  color="var(--m3-primary)"
-                  trackColor="color-mix(in srgb, var(--m3-primary) 20%, transparent)"
-                  height={16}
-                />
-              ) : (
-                <ExpressiveProgress
-                  value={focusProgress}
-                  height={8}
-                  tone={ft.running ? 'primary' : 'secondary'}
-                />
+            {/* Mode-Specific Thoughtful Progress Visual */}
+            <div className="w-full max-w-[290px] mb-4 space-y-1.5">
+              {ft.mode === 'pomodoro' && (
+                <>
+                  {modeClock.running ? (
+                    <WavyProgress
+                      value={focusProgress}
+                      color="var(--m3-primary)"
+                      trackColor="color-mix(in srgb, var(--m3-primary) 20%, transparent)"
+                      height={16}
+                    />
+                  ) : (
+                    <ExpressiveProgress
+                      value={focusProgress}
+                      height={8}
+                      tone="secondary"
+                    />
+                  )}
+                  <div className="flex items-center justify-between text-[10.5px] font-semibold opacity-70 tabular-nums-expressive">
+                    <span>{Math.round(focusProgress)}% complete</span>
+                    <span>{modeClock.targetMinutes}m interval</span>
+                  </div>
+                </>
+              )}
+
+              {ft.mode === 'deepWork' && (
+                <>
+                  <ExpressiveProgress
+                    value={focusProgress}
+                    height={10}
+                    tone={modeClock.running ? 'primary' : 'secondary'}
+                  />
+                  <div className="flex items-center justify-between text-[10.5px] font-semibold opacity-70 tabular-nums-expressive">
+                    <span>{Math.round(focusProgress)}% elapsed</span>
+                    <span>
+                      {etaTimeLabel
+                        ? `Finishes at ${etaTimeLabel}`
+                        : `${modeClock.targetMinutes}m countdown`}
+                    </span>
+                  </div>
+                </>
+              )}
+
+              {ft.mode === 'stopwatch' && (
+                <>
+                  {/* 60-second cadence bar with quarter ticks — zero fake countdown bar */}
+                  <div
+                    className="relative h-2.5 w-full rounded-full overflow-hidden"
+                    style={{
+                      backgroundColor: modeClock.running
+                        ? 'color-mix(in srgb, var(--m3-primary) 18%, transparent)'
+                        : 'var(--m3-surface-container-highest)',
+                    }}
+                  >
+                    <div
+                      className="h-full rounded-full transition-[width] duration-300 ease-linear"
+                      style={{
+                        width: `${focusProgress}%`,
+                        backgroundColor: 'var(--m3-primary)',
+                      }}
+                    />
+                    {[25, 50, 75].map((tick) => (
+                      <span
+                        key={tick}
+                        aria-hidden="true"
+                        className="absolute top-0 bottom-0 w-px"
+                        style={{left: `${tick}%`, backgroundColor: 'rgba(255,255,255,0.45)'}}
+                      />
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between text-[10.5px] font-semibold opacity-70 tabular-nums-expressive">
+                    <span>
+                      {elapsedMs > 0 ? `Minute ${elapsedMinutesCount}` : '0s · 15 · 30 · 45 · 60'}
+                    </span>
+                    <span>
+                      {stopwatchStartedLabel
+                        ? `Started at ${stopwatchStartedLabel}`
+                        : 'Open-ended stopwatch'}
+                    </span>
+                  </div>
+                </>
               )}
             </div>
 
-            {/* Expressive target preset chips */}
+            {/* Expressive target preset chips (countdown modes only) */}
             {ft.mode !== 'stopwatch' && (
               <div className="flex items-center justify-center gap-1.5 flex-wrap mb-5">
                 {PRESET_TARGETS.map((mins) => {
-                  const selected = ft.targetMinutes === mins;
+                  const selected = modeClock.targetMinutes === mins;
                   return (
                     <button
                       key={mins}
@@ -799,7 +876,7 @@ export function StudyScreen({
                       style={{
                         backgroundColor: selected
                           ? 'var(--m3-primary)'
-                          : ft.running
+                          : modeClock.running
                           ? 'color-mix(in srgb, var(--m3-surface-container-lowest) 70%, transparent)'
                           : 'var(--m3-surface-container-highest)',
                         color: selected
@@ -813,12 +890,15 @@ export function StudyScreen({
                 })}
                 <button
                   type="button"
-                  onClick={() => setFocusDurOpen(true)}
+                  onClick={() => {
+                    triggerHaptic('tap', 8);
+                    setFocusDurOpen(true);
+                  }}
                   className="h-8 px-3 rounded-full text-[11.5px] font-bold tabular-nums-expressive transition-all press-scale"
                   style={{
                     backgroundColor: isCustomPreset
                       ? 'var(--m3-primary)'
-                      : ft.running
+                      : modeClock.running
                       ? 'color-mix(in srgb, var(--m3-surface-container-lowest) 70%, transparent)'
                       : 'var(--m3-surface-container-highest)',
                     color: isCustomPreset
@@ -826,19 +906,19 @@ export function StudyScreen({
                       : 'var(--m3-on-surface-variant)',
                   }}
                 >
-                  {isCustomPreset ? `${ft.targetMinutes}m` : 'Custom'}
+                  {isCustomPreset ? `${modeClock.targetMinutes}m` : 'Custom'}
                 </button>
               </div>
             )}
 
-            {/* Morphing playback controls */}
+            {/* Morphing playback controls (scoped strictly to the active mode) */}
             <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={handleResetTimer}
                 className="w-12 h-12 rounded-full flex items-center justify-center press-scale"
                 style={{
-                  backgroundColor: ft.running
+                  backgroundColor: modeClock.running
                     ? 'color-mix(in srgb, var(--m3-surface-container-lowest) 75%, transparent)'
                     : 'var(--m3-surface-container-high)',
                   color: 'var(--m3-on-surface)',
@@ -850,16 +930,16 @@ export function StudyScreen({
 
               <button
                 type="button"
-                onClick={onStartPause}
+                onClick={() => onStartPause(ft.mode)}
                 className={`h-14 px-8 text-[15px] font-bold flex items-center gap-2 press-scale shadow-sm transition-all duration-300 ${
-                  ft.running ? 'rounded-[20px]' : 'rounded-full'
+                  modeClock.running ? 'rounded-[20px]' : 'rounded-full'
                 }`}
                 style={{
-                  backgroundColor: ft.running ? 'var(--m3-tertiary)' : 'var(--m3-primary)',
-                  color: ft.running ? 'var(--m3-on-tertiary)' : 'var(--m3-on-primary)',
+                  backgroundColor: modeClock.running ? 'var(--m3-tertiary)' : 'var(--m3-primary)',
+                  color: modeClock.running ? 'var(--m3-on-tertiary)' : 'var(--m3-on-primary)',
                 }}
               >
-                {ft.running ? (
+                {modeClock.running ? (
                   <>
                     <Pause className="w-5 h-5 fill-current" /> Pause
                   </>
@@ -873,13 +953,13 @@ export function StudyScreen({
               <button
                 type="button"
                 onClick={handleOpenWrapSheet}
-                disabled={elapsedMs < 1000 && !ft.running}
+                disabled={elapsedMs < 1000 && !modeClock.running}
                 className="h-12 px-4 rounded-full flex items-center justify-center gap-1.5 text-[12px] font-bold press-scale disabled:opacity-40"
                 style={{
-                  backgroundColor: ft.running
+                  backgroundColor: modeClock.running
                     ? 'color-mix(in srgb, var(--m3-surface-container-lowest) 75%, transparent)'
                     : 'var(--m3-secondary-container)',
-                  color: ft.running
+                  color: modeClock.running
                     ? 'var(--m3-on-surface)'
                     : 'var(--m3-on-secondary-container)',
                 }}
@@ -897,10 +977,10 @@ export function StudyScreen({
               className="mt-4 h-8 px-3.5 rounded-full text-[11.5px] font-bold flex items-center gap-1.5 press-scale transition-all"
               style={{
                 backgroundColor: notificationsActive
-                  ? ft.running
+                  ? modeClock.running
                     ? 'var(--m3-surface-container-lowest)'
                     : 'var(--m3-primary-container)'
-                  : ft.running
+                  : modeClock.running
                   ? 'color-mix(in srgb, var(--m3-surface-container-lowest) 55%, transparent)'
                   : 'var(--m3-surface-container-highest)',
                 color: notificationsActive
@@ -2023,7 +2103,7 @@ export function StudyScreen({
         open={focusDurOpen}
         onClose={() => setFocusDurOpen(false)}
         title="Focus session length"
-        minutes={ft.targetMinutes}
+        minutes={modeClock.targetMinutes}
         onConfirm={(m) => onSetFocusConfig({targetMinutes: m})}
       />
       <M3DatePickerSheet

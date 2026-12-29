@@ -17,7 +17,9 @@ import {
 import {ICABGrade, PaperLevel, TrackerState} from '../../types/icab';
 import {OnboardingPassedPaper} from '../../store/useTrackerStore';
 import {useBackHandler} from '../../utils/backStack';
+import {triggerHaptic} from '../../utils/haptics';
 import {formatDisplayDate, parseLocalDate} from '../../utils/calculations';
+import {M3SegmentedTabs} from '../m3/M3Controls';
 import {M3DatePickerSheet} from '../m3/M3DateTimePickers';
 import {M3AppIcon} from '../m3/M3Icon';
 import {M3PickerField, M3SelectOption, M3SelectSheet} from '../m3/M3Pickers';
@@ -185,10 +187,12 @@ export function FirstRunSetup({
   const togglePaper = (paperId: string) => {
     setPassedMap((prev) => {
       if (prev[paperId]) {
+        triggerHaptic('tap', 8);
         const copy = {...prev};
         delete copy[paperId];
         return copy;
       }
+      triggerHaptic('confirm', 12);
       return {
         ...prev,
         [paperId]: {
@@ -288,7 +292,10 @@ export function FirstRunSetup({
             </div>
             <button
               type="button"
-              onClick={() => backupFileRef.current?.click()}
+              onClick={() => {
+                triggerHaptic('tap', 10);
+                backupFileRef.current?.click();
+              }}
               className="h-10 px-4 rounded-full text-[12px] font-bold flex items-center gap-1.5 shrink-0 press-scale"
               style={{
                 backgroundColor: 'var(--m3-primary)',
@@ -413,33 +420,16 @@ export function FirstRunSetup({
           >
             <h2 className="text-[17px] font-bold font-display">Articleship status</h2>
 
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  {id: 'notStarted', label: 'Not started'},
-                  {id: 'active', label: 'In progress'},
-                  {id: 'completed', label: 'Completed'},
-                ] as const
-              ).map((opt) => {
-                const active = statusChoice === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setStatusChoice(opt.id)}
-                    className="h-10 rounded-[18px] text-[11.5px] font-semibold transition-all press-scale"
-                    style={{
-                      backgroundColor: active
-                        ? 'var(--m3-primary)'
-                        : 'var(--m3-surface-container-highest)',
-                      color: active ? 'var(--m3-on-primary)' : 'var(--m3-on-surface)',
-                    }}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
+            <M3SegmentedTabs
+              options={[
+                {id: 'notStarted', label: 'Not started'},
+                {id: 'active', label: 'In progress'},
+                {id: 'completed', label: 'Completed'},
+              ]}
+              value={statusChoice}
+              onChange={(id) => setStatusChoice(id)}
+              variant="primary"
+            />
 
             <div className="grid grid-cols-2 gap-2.5">
               <button
@@ -521,7 +511,10 @@ export function FirstRunSetup({
           <button
             type="button"
             disabled={datesInverted}
-            onClick={() => setStep(2)}
+            onClick={() => {
+              triggerHaptic('confirm', 12);
+              setStep(2);
+            }}
             className="w-full h-13 rounded-full text-[14.5px] font-bold flex items-center justify-center gap-2 press-scale shadow-sm disabled:opacity-45"
             style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
           >
@@ -552,29 +545,13 @@ export function FirstRunSetup({
               </span>
             </div>
 
-            {/* Full level names — Certificate / Professional / Advanced */}
-            <div
-              className="grid grid-cols-3 p-1 rounded-full gap-1"
-              style={{backgroundColor: 'var(--m3-surface-container-high)'}}
-            >
-              {LEVELS.map((lvl) => {
-                const active = levelFilter === lvl;
-                return (
-                  <button
-                    key={lvl}
-                    type="button"
-                    onClick={() => setLevelFilter(lvl)}
-                    className="h-9 rounded-full text-[11.5px] font-semibold transition-all whitespace-nowrap px-1"
-                    style={{
-                      backgroundColor: active ? 'var(--m3-surface-container-lowest)' : 'transparent',
-                      color: active ? 'var(--m3-on-surface)' : 'var(--m3-on-surface-variant)',
-                    }}
-                  >
-                    {lvl}
-                  </button>
-                );
-              })}
-            </div>
+            {/* Expressive sliding tabs — Certificate / Professional / Advanced */}
+            <M3SegmentedTabs
+              options={LEVELS.map((lvl) => ({id: lvl, label: lvl}))}
+              value={levelFilter}
+              onChange={(lvl) => setLevelFilter(lvl)}
+              variant="primary"
+            />
           </section>
 
           <div className="space-y-2.5">
@@ -597,12 +574,13 @@ export function FirstRunSetup({
                     className="w-full flex items-center gap-3 text-left press-scale"
                   >
                     <span
-                      className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-colors"
+                      className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-transform motion-spring"
                       style={{
                         backgroundColor: checked
                           ? 'var(--m3-primary)'
                           : 'var(--m3-surface-container-highest)',
                         color: checked ? 'var(--m3-on-primary)' : 'transparent',
+                        transform: checked ? 'scale(1.06)' : 'scale(1)',
                       }}
                     >
                       <Check className="w-3.5 h-3.5 stroke-[2.6]" />
@@ -648,7 +626,10 @@ export function FirstRunSetup({
           <div className="flex items-center gap-2 pt-2">
             <button
               type="button"
-              onClick={() => setStep(1)}
+              onClick={() => {
+                triggerHaptic('tap', 8);
+                setStep(1);
+              }}
               className="h-12 px-5 rounded-full text-[13px] font-semibold flex items-center gap-1.5 press-scale"
               style={{
                 backgroundColor: 'var(--m3-surface-container-high)',
@@ -660,7 +641,10 @@ export function FirstRunSetup({
             </button>
             <button
               type="button"
-              onClick={handleFinish}
+              onClick={() => {
+                triggerHaptic('confirm', [14, 24, 14]);
+                handleFinish();
+              }}
               className="flex-1 h-12 rounded-full text-[14px] font-bold flex items-center justify-center gap-2 press-scale shadow-sm"
               style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
             >

@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import {AppTab, FocusTimerState} from '../../types/icab';
 import {formatClock} from '../../utils/calculations';
+import {triggerHaptic} from '../../utils/haptics';
 
 interface Pixel8aFrameProps {
   activeTab: AppTab;
@@ -130,7 +131,10 @@ export function Pixel8aFrame({
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => onSelectTab(item.id)}
+                      onClick={() => {
+                        if (item.id !== activeTab) triggerHaptic('tap', 8);
+                        onSelectTab(item.id);
+                      }}
                       className={`relative flex-1 h-12 rounded-full flex flex-col items-center justify-center gap-0.5 transition-all motion-spring press-scale ${
                         active ? 'font-bold' : 'font-medium opacity-75 hover:opacity-100'
                       }`}

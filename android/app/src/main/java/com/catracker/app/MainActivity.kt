@@ -9,12 +9,14 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
@@ -31,11 +33,17 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
@@ -44,6 +52,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingBackupJson: String? = null
+    private var pendingApkFile: File? = null
+    private val updateExecutor = Executors.newSingleThreadExecutor()
     private var insetTopDp: Int = 0
     private var insetBottomDp: Int = 0
 
@@ -101,13 +111,16 @@ class MainActivity : AppCompatActivity() {
         val isSystemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
         val initialBgHex = if (isSystemDark) "#181111" else "#FFF8F7"
+        val initialBgColor = Color.parseColor(initialBgHex)
+        window.setBackgroundDrawable(ColorDrawable(initialBgColor))
+        window.decorView.setBackgroundColor(initialBgColor)
 
         rootContainer = FrameLayout(this).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setBackgroundColor(Color.parseColor(initialBgHex))
+            setBackgroundColor(initialBgColor)
         }
 
         webView = WebView(this).apply {
@@ -223,6 +236,62 @@ class MainActivity : AppCompatActivity() {
         })
 
         webView.loadUrl("https://appassets.androidplatform.net/www/index.html")
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val apk = pendingApkFile
+        if (apk != null && apk.exists() && canRequestApkInstall()) {
+            pendingApkFile = null
+            launchApkInstaller(apk)
+        }
+    }
+
+    override fun onDestroy() {
+        updateExecutor.shutdownNow()
+        super.onDestroy()
+    }
+
+    private fun canRequestApkInstall(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            packageManager.canRequestPackageInstalls()
+        } else {
+            true
+        }
+    }
+
+    private fun emitUpdateEvent(eventName: String, detail: JSONObject) {
+        val safeJson = detail.toString()
+        runOnUiThread {
+            if (!isFinishing && ::webView.isInitialized) {
+                webView.evaluateJavascript(
+                    "window.dispatchEvent(new CustomEvent('$eventName', { detail: $safeJson }));",
+                    null
+                )
+            }
+        }
+    }
+
+    private fun launchApkInstaller(apkFile: File) {
+        try {
+            val uri = FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                apkFile
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(intent)
+            emitUpdateEvent("catracker-update-ready", JSONObject().put("launched", true))
+        } catch (e: Exception) {
+            emitUpdateEvent(
+                "catracker-update-error",
+                JSONObject().put("message", e.message ?: "Could not open the Android installer.")
+            )
+        }
     }
 
     private fun ensureNotificationChannel() {
@@ -483,6 +552,154 @@ class MainActivity : AppCompatActivity() {
                 .putInt("totalDays", totalDays.coerceAtLeast(0))
                 .apply()
             ArticleshipWidgetProvider.refreshAll(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun getAppVersionName(): String = BuildConfig.VERSION_NAME
+
+        @JavascriptInterface
+        fun getAppVersionCode(): Int = BuildConfig.VERSION_CODE
+
+        @JavascriptInterface
+        fun canInstallApks(): Boolean = canRequestApkInstall()
+
+        @JavascriptInterface
+        fun openInstallPermissionSettings() {
+            runOnUiThread {
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        val intent = Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:$packageName")
+                        ).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(intent)
+                    }
+                } catch (_: Exception) {
+                    emitUpdateEvent(
+                        "catracker-update-error",
+                        JSONObject().put("message", "Unable to open install permission settings.")
+                    )
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun downloadAndInstallApk(apkUrl: String, versionName: String) {
+            val trimmedUrl = apkUrl.trim()
+            if (!trimmedUrl.startsWith("https://")) {
+                emitUpdateEvent(
+                    "catracker-update-error",
+                    JSONObject().put("message", "Update URL must use HTTPS.")
+                )
+                return
+            }
+
+            updateExecutor.execute {
+                try {
+                    val updatesDir = File(cacheDir, "updates").apply { mkdirs() }
+                    val safeName = "ca-tracker-${versionName.replace(Regex("[^a-zA-Z0-9._-]"), "_")}.apk"
+                    val outFile = File(updatesDir, safeName)
+                    if (outFile.exists()) outFile.delete()
+
+                    var connection: HttpURLConnection? = null
+                    var currentUrl = trimmedUrl
+                    var redirects = 0
+                    while (redirects < 6) {
+                        val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                            instanceFollowRedirects = true
+                            connectTimeout = 20000
+                            readTimeout = 30000
+                            setRequestProperty("User-Agent", "CATracker-Android/${BuildConfig.VERSION_NAME}")
+                        }
+                        conn.connect()
+                        val code = conn.responseCode
+                        if (code in 300..399) {
+                            val loc = conn.getHeaderField("Location")
+                            conn.disconnect()
+                            if (loc.isNullOrBlank() || !loc.startsWith("https://")) {
+                                throw IllegalStateException("Invalid redirect while downloading APK.")
+                            }
+                            currentUrl = loc
+                            redirects++
+                            continue
+                        }
+                        if (code !in 200..299) {
+                            conn.disconnect()
+                            throw IllegalStateException("Download failed (HTTP $code).")
+                        }
+                        connection = conn
+                        break
+                    }
+
+                    val activeConn = connection
+                        ?: throw IllegalStateException("Too many redirects while downloading APK.")
+
+                    val totalBytes = activeConn.contentLengthLong
+                    var downloaded = 0L
+                    var lastPct = -1
+
+                    activeConn.inputStream.use { input ->
+                        FileOutputStream(outFile).use { output ->
+                            val buf = ByteArray(16 * 1024)
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read == -1) break
+                                output.write(buf, 0, read)
+                                downloaded += read
+                                val pct = if (totalBytes > 0) {
+                                    ((downloaded * 100) / totalBytes).toInt().coerceIn(0, 100)
+                                } else {
+                                    -1
+                                }
+                                if (pct != lastPct && (pct == 100 || pct - lastPct >= 2 || lastPct == -1)) {
+                                    lastPct = pct
+                                    emitUpdateEvent(
+                                        "catracker-update-progress",
+                                        JSONObject()
+                                            .put("percent", pct)
+                                            .put("downloaded", downloaded)
+                                            .put("total", totalBytes)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    activeConn.disconnect()
+
+                    if (outFile.length() < 100_000L) {
+                        outFile.delete()
+                        throw IllegalStateException("Downloaded APK appears incomplete.")
+                    }
+
+                    emitUpdateEvent(
+                        "catracker-update-progress",
+                        JSONObject()
+                            .put("percent", 100)
+                            .put("downloaded", outFile.length())
+                            .put("total", outFile.length())
+                    )
+
+                    if (!canRequestApkInstall()) {
+                        pendingApkFile = outFile
+                        emitUpdateEvent(
+                            "catracker-update-permission-needed",
+                            JSONObject().put("version", versionName)
+                        )
+                        return@execute
+                    }
+
+                    runOnUiThread {
+                        launchApkInstaller(outFile)
+                    }
+                } catch (e: Exception) {
+                    emitUpdateEvent(
+                        "catracker-update-error",
+                        JSONObject().put("message", e.message ?: "APK download failed.")
+                    )
+                }
+            }
         }
     }
 

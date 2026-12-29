@@ -1,19 +1,33 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {
+  AlertCircle,
+  ArrowDown,
+  ArrowUp,
   CheckCircle2,
   Download,
+  ExternalLink,
   KeyRound,
+  ListOrdered,
   Moon,
   Pencil,
+  Plus,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
   Smartphone,
   Sun,
+  Trash2,
   Upload,
   UserRound,
 } from 'lucide-react';
 import {ColorPalette, ThemeMode, TrackerState} from '../../types/icab';
-import {ContainedLoader, PhoneBottomSheet} from '../m3/M3Controls';
+import {triggerHaptic} from '../../utils/haptics';
+import {
+  ContainedLoader,
+  ExpressiveProgress,
+  M3SegmentedTabs,
+  PhoneBottomSheet,
+} from '../m3/M3Controls';
 import {M3ConfirmDialog} from '../m3/M3Pickers';
 
 interface SettingsScreenProps {
@@ -26,10 +40,37 @@ interface SettingsScreenProps {
   onSetTheme: (mode: ThemeMode) => void;
   onSetColorPalette: (palette: ColorPalette) => void;
   onUpdateReleaseConfig: (patch: Partial<TrackerState['releaseConfig']>) => void;
+  onAddSessionLabel: (label: string) => void;
+  onRenameSessionLabel: (oldLabel: string, newLabel: string) => boolean;
+  onReorderSessionLabel: (label: string, direction: 'up' | 'down') => void;
+  onDeleteSessionLabel: (label: string) => void;
   onExport: () => void;
   onImport: (text: string) => {ok: boolean; message: string};
   onReopenSetup: () => void;
   onResetAll: () => void;
+}
+
+interface RemoteReleaseInfo {
+  version: string;
+  versionCode: number;
+  apkAsset?: string;
+  apkUrl?: string;
+  releaseNotes?: string;
+}
+
+function normalizeGitHubRepo(input: string): string {
+  const cleaned = input
+    .trim()
+    .replace(/^https?:\/\/(www\.)?github\.com\//i, '')
+    .replace(/\.git$/i, '')
+    .replace(/\/+$/, '');
+  const parts = cleaned.split('/').filter(Boolean);
+  if (parts.length >= 2) {
+    const owner = parts[0].replace(/[^a-zA-Z0-9._-]/g, '');
+    const repo = parts[1].replace(/[^a-zA-Z0-9._-]/g, '');
+    if (owner && repo) return `${owner}/${repo}`;
+  }
+  return '';
 }
 
 export function SettingsScreen({
@@ -38,6 +79,10 @@ export function SettingsScreen({
   onSetTheme,
   onSetColorPalette,
   onUpdateReleaseConfig,
+  onAddSessionLabel,
+  onRenameSessionLabel,
+  onReorderSessionLabel,
+  onDeleteSessionLabel,
   onExport,
   onImport,
   onReopenSetup,
@@ -45,7 +90,31 @@ export function SettingsScreen({
 }: SettingsScreenProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [backupFeedback, setBackupFeedback] = useState<string | null>(null);
-  const [updateState, setUpdateState] = useState<'idle' | 'checking' | 'upToDate'>('idle');
+
+  // App update state (real GitHub Releases + native APK installer bridge)
+  const isNativeAndroid =
+    typeof window !== 'undefined' && Boolean(window.CATrackerBridge?.isAndroidApp?.());
+  const nativeVersionName =
+    (isNativeAndroid && window.CATrackerBridge?.getAppVersionName?.()) ||
+    state.releaseConfig.currentVersion;
+  const nativeVersionCode =
+    (isNativeAndroid && Number(window.CATrackerBridge?.getAppVersionCode?.())) || 0;
+
+  const [repoSheetOpen, setRepoSheetOpen] = useState(false);
+  const [repoDraft, setRepoDraft] = useState(state.releaseConfig.repoUrl || '');
+  const [updateState, setUpdateState] = useState<
+    | 'idle'
+    | 'checking'
+    | 'upToDate'
+    | 'available'
+    | 'downloading'
+    | 'permissionNeeded'
+    | 'ready'
+    | 'error'
+  >('idle');
+  const [updateMessage, setUpdateMessage] = useState<string | null>(null);
+  const [remoteRelease, setRemoteRelease] = useState<RemoteReleaseInfo | null>(null);
+  const [downloadPct, setDownloadPct] = useState<number>(0);
 
   // Personal info edit bottom sheet (details stay private behind button)
   const [profileSheetOpen, setProfileSheetOpen] = useState(false);
@@ -53,6 +122,14 @@ export function SettingsScreen({
   const [regDraft, setRegDraft] = useState(state.articleship.icabRegNo);
   const [firmDraft, setFirmDraft] = useState(state.articleship.firmName);
   const [principalDraft, setPrincipalDraft] = useState(state.articleship.principalName);
+
+  // Universal Session List manager state
+  const [sessionManagerExpanded, setSessionManagerExpanded] = useState(false);
+  const [newUniversalSession, setNewUniversalSession] = useState('');
+  const [renameTarget, setRenameTarget] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [sessionToDelete, setSessionToDelete] = useState<string | null>(null);
 
   // Reset confirmation dialog
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
@@ -72,7 +149,47 @@ export function SettingsScreen({
     return () => window.removeEventListener('catracker-backup-saved', onSaved);
   }, []);
 
+  // Listen for native Android APK update progress / permission / installer events
+  useEffect(() => {
+    const onProgress = (ev: Event) => {
+      const detail = (ev as CustomEvent<{percent?: number}>).detail;
+      if (typeof detail?.percent === 'number' && detail.percent >= 0) {
+        setDownloadPct(Math.min(100, Math.max(0, detail.percent)));
+      }
+    };
+    const onPermissionNeeded = () => {
+      setUpdateState('permissionNeeded');
+      setUpdateMessage(
+        'Allow "Install unknown apps" for CA Tracker to open the downloaded update installer.'
+      );
+      triggerHaptic('longPress', 20);
+    };
+    const onReady = () => {
+      setUpdateState('ready');
+      setUpdateMessage('Android package installer opened.');
+      triggerHaptic('confirm', 16);
+    };
+    const onError = (ev: Event) => {
+      const detail = (ev as CustomEvent<{message?: string}>).detail;
+      setUpdateState('error');
+      setUpdateMessage(detail?.message || 'Could not download or open the update.');
+      triggerHaptic('reject', 20);
+    };
+
+    window.addEventListener('catracker-update-progress', onProgress);
+    window.addEventListener('catracker-update-permission-needed', onPermissionNeeded);
+    window.addEventListener('catracker-update-ready', onReady);
+    window.addEventListener('catracker-update-error', onError);
+    return () => {
+      window.removeEventListener('catracker-update-progress', onProgress);
+      window.removeEventListener('catracker-update-permission-needed', onPermissionNeeded);
+      window.removeEventListener('catracker-update-ready', onReady);
+      window.removeEventListener('catracker-update-error', onError);
+    };
+  }, []);
+
   const openProfileEditor = () => {
+    triggerHaptic('tap', 8);
     setNameDraft(state.articleship.fullName);
     setRegDraft(state.articleship.icabRegNo);
     setFirmDraft(state.articleship.firmName);
@@ -81,6 +198,7 @@ export function SettingsScreen({
   };
 
   const saveProfile = () => {
+    triggerHaptic('confirm', 12);
     onUpdatePersonalInfo({
       fullName: nameDraft.trim(),
       icabRegNo: regDraft.trim(),
@@ -90,12 +208,88 @@ export function SettingsScreen({
     setProfileSheetOpen(false);
   };
 
-  const handleCheckUpdates = () => {
+  const handleCheckUpdates = async () => {
+    triggerHaptic('tap', 10);
+    const repoSlug = normalizeGitHubRepo(state.releaseConfig.repoUrl || '');
+    if (!repoSlug) {
+      setRepoDraft(state.releaseConfig.repoUrl || '');
+      setRepoSheetOpen(true);
+      setUpdateState('idle');
+      setUpdateMessage('Add your GitHub repository (owner/repo) to check releases.');
+      return;
+    }
+
     setUpdateState('checking');
-    setTimeout(() => {
+    setUpdateMessage(null);
+    setRemoteRelease(null);
+    setDownloadPct(0);
+
+    try {
+      const url = `https://github.com/${repoSlug}/releases/latest/download/version.json?ts=${Date.now()}`;
+      const res = await fetch(url, {cache: 'no-store'});
+      if (!res.ok) {
+        throw new Error(`Release metadata unavailable (HTTP ${res.status}).`);
+      }
+      const data = (await res.json()) as RemoteReleaseInfo;
+      if (!data?.version || typeof data.versionCode !== 'number') {
+        throw new Error('Release metadata file is invalid.');
+      }
+      const apkUrl =
+        data.apkUrl && data.apkUrl.startsWith('https://')
+          ? data.apkUrl
+          : data.apkAsset
+          ? `https://github.com/${repoSlug}/releases/latest/download/${encodeURIComponent(data.apkAsset)}`
+          : '';
+
+      const resolved: RemoteReleaseInfo = {...data, apkUrl};
+      setRemoteRelease(resolved);
       onUpdateReleaseConfig({lastCheckedAt: new Date().toLocaleTimeString()});
-      setUpdateState('upToDate');
-    }, 650);
+
+      const isNewer =
+        nativeVersionCode > 0
+          ? data.versionCode > nativeVersionCode
+          : data.version !== nativeVersionName;
+
+      if (isNewer && apkUrl) {
+        setUpdateState('available');
+        triggerHaptic('confirm', 14);
+      } else {
+        setUpdateState('upToDate');
+        setUpdateMessage(`You are on the latest version (v${nativeVersionName}).`);
+      }
+    } catch (err) {
+      setUpdateState('error');
+      setUpdateMessage(
+        err instanceof Error ? err.message : 'Unable to reach GitHub Releases right now.'
+      );
+      triggerHaptic('reject', 18);
+    }
+  };
+
+  const handleDownloadAndInstall = () => {
+    if (!remoteRelease?.apkUrl) return;
+    triggerHaptic('confirm', 14);
+    if (isNativeAndroid && window.CATrackerBridge?.downloadAndInstallApk) {
+      setDownloadPct(0);
+      setUpdateState('downloading');
+      setUpdateMessage(`Downloading CA Tracker v${remoteRelease.version}...`);
+      window.CATrackerBridge.downloadAndInstallApk(remoteRelease.apkUrl, remoteRelease.version);
+      return;
+    }
+    // Browser preview fallback: open direct APK download link
+    const a = document.createElement('a');
+    a.href = remoteRelease.apkUrl;
+    a.download = remoteRelease.apkAsset || `ca-tracker-v${remoteRelease.version}.apk`;
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setUpdateMessage('APK download started in browser. Open it on Android to install.');
+  };
+
+  const handleOpenInstallPermission = () => {
+    triggerHaptic('tap', 10);
+    window.CATrackerBridge?.openInstallPermissionSettings?.();
   };
 
   const handleFileImport = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -111,17 +305,50 @@ export function SettingsScreen({
     e.target.value = '';
   };
 
+  const handleAddUniversalSession = () => {
+    const trimmed = newUniversalSession.trim();
+    if (!trimmed) return;
+    onAddSessionLabel(trimmed);
+    setNewUniversalSession('');
+  };
+
+  const handleSaveRename = () => {
+    if (!renameTarget) return;
+    const trimmed = renameDraft.trim();
+    if (!trimmed) {
+      setRenameError('Session name cannot be empty.');
+      return;
+    }
+    if (trimmed === renameTarget) {
+      setRenameTarget(null);
+      setRenameError(null);
+      return;
+    }
+    const ok = onRenameSessionLabel(renameTarget, trimmed);
+    if (!ok) {
+      setRenameError('That session name already exists.');
+      return;
+    }
+    setRenameTarget(null);
+    setRenameDraft('');
+    setRenameError(null);
+  };
+
   const displayName = state.articleship.fullName?.trim() || 'ICAB Student';
   const displayMeta = [state.articleship.firmName?.trim(), state.articleship.icabRegNo?.trim()]
     .filter(Boolean)
     .join(' · ');
+  const configuredRepo = normalizeGitHubRepo(state.releaseConfig.repoUrl || '');
+  const visibleSessions = sessionManagerExpanded
+    ? state.pastPaperSessions
+    : state.pastPaperSessions.slice(0, 5);
 
   return (
     <div className="space-y-4 pb-28">
       <div className="pt-1">
         <h1 className="text-[24px] font-extrabold font-display tracking-tight">Settings</h1>
         <p className="text-[12px] mt-0.5" style={{color: 'var(--m3-on-surface-variant)'}}>
-          Profile, theme, updates & backups
+          Profile, theme, sessions, updates & backups
         </p>
       </div>
 
@@ -164,44 +391,22 @@ export function SettingsScreen({
         </button>
       </section>
 
-      {/* Appearance: Theme + Color Palette (CA / System Dynamic) */}
+      {/* Appearance: Sliding Theme Tabs + Color Palette (CA / System Dynamic) */}
       <section
         className="rounded-[26px] p-4 space-y-3.5"
         style={{backgroundColor: 'var(--m3-surface-container-low)'}}
       >
         <div className="text-[13.5px] font-bold font-display">Appearance</div>
-        <div
-          className="grid grid-cols-3 gap-1 p-1 rounded-full"
-          style={{backgroundColor: 'var(--m3-surface-container-high)'}}
-        >
-          {(
-            [
-              {id: 'system', label: 'System', icon: Smartphone},
-              {id: 'light', label: 'Light', icon: Sun},
-              {id: 'dark', label: 'Dark', icon: Moon},
-            ] as const
-          ).map((item) => {
-            const active = state.themeMode === item.id;
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onSetTheme(item.id)}
-                className="h-9 rounded-full text-[11.5px] font-bold flex items-center justify-center gap-1.5 transition-all press-scale"
-                style={{
-                  backgroundColor: active
-                    ? 'var(--m3-surface-container-lowest)'
-                    : 'transparent',
-                  color: active ? 'var(--m3-on-surface)' : 'var(--m3-on-surface-variant)',
-                }}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
+        <M3SegmentedTabs<ThemeMode>
+          options={[
+            {id: 'system', label: 'System', icon: <Smartphone className="w-3.5 h-3.5" />},
+            {id: 'light', label: 'Light', icon: <Sun className="w-3.5 h-3.5" />},
+            {id: 'dark', label: 'Dark', icon: <Moon className="w-3.5 h-3.5" />},
+          ]}
+          value={state.themeMode}
+          onChange={(mode) => onSetTheme(mode)}
+          size="sm"
+        />
 
         {/* Color Palette: CA (ICAB crimson) vs System (Dynamic Material You wallpaper colors) */}
         <div className="space-y-2 pt-0.5">
@@ -218,7 +423,10 @@ export function SettingsScreen({
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => onSetColorPalette(opt.id)}
+                  onClick={() => {
+                    triggerHaptic('tap', 10);
+                    onSetColorPalette(opt.id);
+                  }}
                   className="p-3 rounded-[20px] border flex items-center gap-2.5 text-left transition-all press-scale"
                   style={{
                     backgroundColor: active
@@ -253,26 +461,174 @@ export function SettingsScreen({
         </div>
       </section>
 
-      {/* App Updates (clean: version, Check button, release notes & in-section download progress) */}
+      {/* Universal Session List Manager */}
+      <section
+        className="rounded-[26px] p-4 space-y-3"
+        style={{backgroundColor: 'var(--m3-surface-container-low)'}}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div
+              className="w-9 h-9 rounded-[14px] flex items-center justify-center shrink-0 mt-0.5"
+              style={{
+                backgroundColor: 'var(--m3-secondary-container)',
+                color: 'var(--m3-on-secondary-container)',
+              }}
+            >
+              <ListOrdered className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[13.5px] font-bold font-display">Universal session list</div>
+              <div className="text-[11px]" style={{color: 'var(--m3-on-surface-variant)'}}>
+                Used everywhere sessions are picked ({state.pastPaperSessions.length} total)
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Add new session inline */}
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={newUniversalSession}
+            onChange={(e) => setNewUniversalSession(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleAddUniversalSession();
+            }}
+            placeholder="Add session (e.g., May 2027)"
+            className="flex-1 h-10 px-3.5 rounded-[18px] text-[12.5px] outline-none"
+            style={{
+              backgroundColor: 'var(--m3-surface-container-highest)',
+              color: 'var(--m3-on-surface)',
+            }}
+          />
+          <button
+            type="button"
+            disabled={!newUniversalSession.trim()}
+            onClick={handleAddUniversalSession}
+            className="h-10 px-4 rounded-full text-[12px] font-bold flex items-center gap-1 shrink-0 press-scale disabled:opacity-45"
+            style={{
+              backgroundColor: 'var(--m3-primary)',
+              color: 'var(--m3-on-primary)',
+            }}
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add
+          </button>
+        </div>
+
+        {/* Ordered rows with move up / down / rename / guarded delete */}
+        <div className="space-y-1.5">
+          {visibleSessions.map((label) => {
+            const idx = state.pastPaperSessions.indexOf(label);
+            const isFirst = idx === 0;
+            const isLast = idx === state.pastPaperSessions.length - 1;
+            return (
+              <div
+                key={label}
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded-[16px]"
+                style={{backgroundColor: 'var(--m3-surface-container-high)'}}
+              >
+                <div className="min-w-0 flex-1 flex items-center gap-2">
+                  <span
+                    className="text-[10.5px] font-bold tabular-nums-expressive w-5 text-center opacity-55 shrink-0"
+                    style={{color: 'var(--m3-on-surface-variant)'}}
+                  >
+                    {idx + 1}
+                  </span>
+                  <span className="text-[12.5px] font-semibold truncate">{label}</span>
+                </div>
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isFirst}
+                    onClick={() => onReorderSessionLabel(label, 'up')}
+                    className="w-7 h-7 rounded-full flex items-center justify-center disabled:opacity-25 press-scale"
+                    aria-label={`Move ${label} up`}
+                  >
+                    <ArrowUp className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isLast}
+                    onClick={() => onReorderSessionLabel(label, 'down')}
+                    className="w-7 h-7 rounded-full flex items-center justify-center disabled:opacity-25 press-scale"
+                    aria-label={`Move ${label} down`}
+                  >
+                    <ArrowDown className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('tap', 8);
+                      setRenameTarget(label);
+                      setRenameDraft(label);
+                      setRenameError(null);
+                    }}
+                    className="w-7 h-7 rounded-full flex items-center justify-center opacity-80 hover:opacity-100 press-scale"
+                    aria-label={`Rename ${label}`}
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('tap', 8);
+                      setSessionToDelete(label);
+                    }}
+                    className="w-7 h-7 rounded-full flex items-center justify-center opacity-80 hover:opacity-100 press-scale"
+                    style={{color: 'var(--m3-error)'}}
+                    aria-label={`Delete ${label}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {state.pastPaperSessions.length > 5 && (
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('tap', 8);
+              setSessionManagerExpanded((v) => !v);
+            }}
+            className="w-full h-9 rounded-full text-[12px] font-bold press-scale"
+            style={{
+              backgroundColor: 'var(--m3-surface-container-high)',
+              color: 'var(--m3-primary)',
+            }}
+          >
+            {sessionManagerExpanded
+              ? 'Show fewer'
+              : `Show all ${state.pastPaperSessions.length} sessions`}
+          </button>
+        )}
+      </section>
+
+      {/* Real App Updates (GitHub Releases + native APK installer bridge) */}
       <section
         className="rounded-[26px] p-4 space-y-3"
         style={{backgroundColor: 'var(--m3-surface-container-low)'}}
       >
         <div className="flex items-center justify-between gap-2">
-          <div>
+          <div className="min-w-0">
             <div className="text-[13.5px] font-bold font-display">App updates</div>
             <div
               className="text-[11.5px] tabular-nums-expressive"
               style={{color: 'var(--m3-on-surface-variant)'}}
             >
-              Installed version v{state.releaseConfig.currentVersion}
+              Installed v{nativeVersionName}
+              {nativeVersionCode > 0 ? ` (${nativeVersionCode})` : ''}
             </div>
           </div>
           <button
             type="button"
             onClick={handleCheckUpdates}
-            disabled={updateState === 'checking'}
-            className="h-9 px-4 rounded-full text-[12px] font-bold flex items-center gap-1.5 press-scale disabled:opacity-60"
+            disabled={updateState === 'checking' || updateState === 'downloading'}
+            className="h-9 px-4 rounded-full text-[12px] font-bold flex items-center gap-1.5 press-scale disabled:opacity-60 shrink-0"
             style={{
               backgroundColor: 'var(--m3-primary)',
               color: 'var(--m3-on-primary)',
@@ -283,11 +639,119 @@ export function SettingsScreen({
           </button>
         </div>
 
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic('tap', 8);
+            setRepoDraft(state.releaseConfig.repoUrl || '');
+            setRepoSheetOpen(true);
+          }}
+          className="w-full px-3.5 py-2.5 rounded-[18px] flex items-center justify-between gap-2 text-left press-scale"
+          style={{backgroundColor: 'var(--m3-surface-container-high)'}}
+        >
+          <div className="min-w-0">
+            <div className="text-[10.5px] font-semibold" style={{color: 'var(--m3-on-surface-variant)'}}>
+              Release repository
+            </div>
+            <div className="text-[12.5px] font-semibold truncate">
+              {configuredRepo || 'Tap to set owner/repo'}
+            </div>
+          </div>
+          <Pencil className="w-3.5 h-3.5 opacity-60 shrink-0" />
+        </button>
+
         {updateState === 'checking' && (
-          <ContainedLoader size="sm" label="Checking for latest release..." />
+          <ContainedLoader size="sm" label="Checking GitHub Releases..." />
         )}
 
-        {updateState === 'upToDate' && (
+        {updateState === 'downloading' && (
+          <div
+            className="rounded-[20px] p-3.5 space-y-2"
+            style={{
+              backgroundColor: 'var(--m3-primary-container)',
+              color: 'var(--m3-on-primary-container)',
+            }}
+          >
+            <div className="flex items-center justify-between text-[12px] font-bold tabular-nums-expressive">
+              <span>{updateMessage || 'Downloading update...'}</span>
+              <span>{downloadPct}%</span>
+            </div>
+            <ExpressiveProgress value={downloadPct} height={8} />
+          </div>
+        )}
+
+        {updateState === 'available' && remoteRelease && (
+          <div
+            className="rounded-[20px] p-3.5 space-y-2.5"
+            style={{
+              backgroundColor: 'var(--m3-primary-container)',
+              color: 'var(--m3-on-primary-container)',
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[13px] font-bold">
+                Update v{remoteRelease.version} available
+              </div>
+              <span className="text-[10.5px] font-semibold opacity-75 tabular-nums-expressive">
+                #{remoteRelease.versionCode}
+              </span>
+            </div>
+            {remoteRelease.releaseNotes && (
+              <p className="text-[11.5px] opacity-90 leading-relaxed">
+                {remoteRelease.releaseNotes}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={handleDownloadAndInstall}
+              className="w-full h-10 rounded-full text-[12.5px] font-bold flex items-center justify-center gap-1.5 press-scale"
+              style={{
+                backgroundColor: 'var(--m3-primary)',
+                color: 'var(--m3-on-primary)',
+              }}
+            >
+              {isNativeAndroid ? (
+                <>
+                  <Download className="w-4 h-4" />
+                  Download &amp; install
+                </>
+              ) : (
+                <>
+                  <ExternalLink className="w-4 h-4" />
+                  Download APK
+                </>
+              )}
+            </button>
+          </div>
+        )}
+
+        {updateState === 'permissionNeeded' && (
+          <div
+            className="rounded-[20px] p-3.5 space-y-2.5"
+            style={{
+              backgroundColor: 'var(--m3-tertiary-container)',
+              color: 'var(--m3-on-tertiary-container)',
+            }}
+          >
+            <div className="flex items-start gap-2 text-[12px] font-semibold">
+              <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{updateMessage}</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleOpenInstallPermission}
+              className="w-full h-10 rounded-full text-[12px] font-bold press-scale"
+              style={{
+                backgroundColor: 'var(--m3-tertiary)',
+                color: 'var(--m3-on-tertiary)',
+              }}
+            >
+              Allow unknown app installs
+            </button>
+          </div>
+        )}
+
+        {(updateState === 'upToDate' || updateState === 'ready') && updateMessage && (
           <div
             className="rounded-[20px] p-3.5 flex items-center gap-2.5 text-[12px] font-semibold"
             style={{
@@ -296,10 +760,27 @@ export function SettingsScreen({
             }}
           >
             <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>
-              You are running v{state.releaseConfig.currentVersion}. No newer release is queued yet.
-            </span>
+            <span>{updateMessage}</span>
           </div>
+        )}
+
+        {updateState === 'error' && updateMessage && (
+          <div
+            className="rounded-[20px] p-3.5 flex items-start gap-2.5 text-[12px] font-semibold"
+            style={{
+              backgroundColor: 'var(--m3-error-container)',
+              color: 'var(--m3-on-error-container)',
+            }}
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{updateMessage}</span>
+          </div>
+        )}
+
+        {updateState === 'idle' && updateMessage && (
+          <p className="text-[11.5px] font-medium" style={{color: 'var(--m3-on-surface-variant)'}}>
+            {updateMessage}
+          </p>
         )}
       </section>
 
@@ -312,7 +793,10 @@ export function SettingsScreen({
         <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
-            onClick={onExport}
+            onClick={() => {
+              triggerHaptic('tap', 10);
+              onExport();
+            }}
             className="h-11 rounded-[18px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 press-scale"
             style={{
               backgroundColor: 'var(--m3-primary-container)',
@@ -324,7 +808,10 @@ export function SettingsScreen({
           </button>
           <button
             type="button"
-            onClick={() => fileRef.current?.click()}
+            onClick={() => {
+              triggerHaptic('tap', 10);
+              fileRef.current?.click();
+            }}
             className="h-11 rounded-[18px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 press-scale"
             style={{
               backgroundColor: 'var(--m3-secondary-container)',
@@ -365,11 +852,12 @@ export function SettingsScreen({
             </p>
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
+                triggerHaptic('tap', 8);
                 onUpdateReleaseConfig({
                   offlineKeyAcknowledged: !state.releaseConfig.offlineKeyAcknowledged,
-                })
-              }
+                });
+              }}
               className="font-bold underline pt-0.5"
             >
               {state.releaseConfig.offlineKeyAcknowledged
@@ -382,7 +870,10 @@ export function SettingsScreen({
         <div className="flex items-center justify-between gap-2 pt-1">
           <button
             type="button"
-            onClick={onReopenSetup}
+            onClick={() => {
+              triggerHaptic('tap', 8);
+              onReopenSetup();
+            }}
             className="text-[12px] font-semibold flex items-center gap-1.5 press-scale"
             style={{color: 'var(--m3-primary)'}}
           >
@@ -392,7 +883,10 @@ export function SettingsScreen({
 
           <button
             type="button"
-            onClick={() => setConfirmResetOpen(true)}
+            onClick={() => {
+              triggerHaptic('tap', 8);
+              setConfirmResetOpen(true);
+            }}
             className="text-[12px] font-semibold flex items-center gap-1 opacity-85 hover:opacity-100 press-scale"
             style={{color: 'var(--m3-error)'}}
           >
@@ -514,6 +1008,126 @@ export function SettingsScreen({
           </div>
         </div>
       </PhoneBottomSheet>
+
+      {/* GitHub Repository Config Sheet */}
+      <PhoneBottomSheet
+        open={repoSheetOpen}
+        onClose={() => setRepoSheetOpen(false)}
+        title="Release repository"
+        subtitle="GitHub repo hosting your signed APK & version.json"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setRepoSheetOpen(false)}
+              className="px-4 py-2 text-sm font-medium rounded-full"
+              style={{color: 'var(--m3-primary)'}}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const normalized = normalizeGitHubRepo(repoDraft);
+                onUpdateReleaseConfig({repoUrl: normalized});
+                setRepoSheetOpen(false);
+                triggerHaptic('confirm', 10);
+              }}
+              className="px-5 py-2 text-sm font-bold rounded-full press-scale"
+              style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
+            >
+              Save
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-2.5 py-1">
+          <input
+            type="text"
+            value={repoDraft}
+            onChange={(e) => setRepoDraft(e.target.value)}
+            placeholder="owner/repo (e.g., username/ca-tracker)"
+            className="w-full h-11 px-4 rounded-[18px] text-[13px] outline-none"
+            style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+          />
+          <p className="text-[11.5px] leading-relaxed" style={{color: 'var(--m3-on-surface-variant)'}}>
+            Checks <span className="font-semibold">releases/latest/download/version.json</span> over
+            HTTPS, downloads the signed APK directly, and launches Android&apos;s package installer.
+          </p>
+        </div>
+      </PhoneBottomSheet>
+
+      {/* Rename Universal Session Sheet */}
+      <PhoneBottomSheet
+        open={Boolean(renameTarget)}
+        onClose={() => {
+          setRenameTarget(null);
+          setRenameError(null);
+        }}
+        title="Rename session"
+        subtitle="Updates linked past papers and study logs automatically"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setRenameTarget(null);
+                setRenameError(null);
+              }}
+              className="px-4 py-2 text-sm font-medium rounded-full"
+              style={{color: 'var(--m3-primary)'}}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveRename}
+              className="px-5 py-2 text-sm font-bold rounded-full press-scale"
+              style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
+            >
+              Rename
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-2 py-1">
+          <input
+            type="text"
+            autoFocus
+            value={renameDraft}
+            onChange={(e) => {
+              setRenameDraft(e.target.value);
+              setRenameError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleSaveRename();
+            }}
+            className="w-full h-11 px-4 rounded-[18px] text-[13.5px] outline-none"
+            style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+          />
+          {renameError && (
+            <p className="text-[12px] font-semibold" style={{color: 'var(--m3-error)'}}>
+              {renameError}
+            </p>
+          )}
+        </div>
+      </PhoneBottomSheet>
+
+      {/* Delete Universal Session Confirmation Dialog */}
+      <M3ConfirmDialog
+        open={Boolean(sessionToDelete)}
+        onClose={() => setSessionToDelete(null)}
+        onConfirm={() => {
+          if (sessionToDelete) {
+            onDeleteSessionLabel(sessionToDelete);
+          }
+        }}
+        icon={<Trash2 className="w-6 h-6" />}
+        title={`Delete "${sessionToDelete || ''}"?`}
+        message="This removes the session from your universal list across all pickers. Existing logged exam results remain safe in your history."
+        confirmLabel="Delete session"
+        cancelLabel="Keep"
+      />
 
       {/* Reset Confirmation Dialog */}
       <M3ConfirmDialog

@@ -9,6 +9,29 @@
     <meta property="og:description" content="Track your ICAB Chartered Accountancy journey, articleship, papers, study hours, and Material 3 Expressive widgets." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <style>
+      html, body { margin: 0; background-color: #FFF8F7; }
+      @media (prefers-color-scheme: dark) {
+        html, body { background-color: #181111; }
+      }
+    </style>
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('ca_tracker_icab_state_v2');
+          var parsed = raw ? JSON.parse(raw) : null;
+          var mode = parsed && parsed.themeMode ? parsed.themeMode : 'system';
+          var palette = parsed && parsed.colorPalette === 'system' ? 'system' : 'ca';
+          var isDark = mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var bg = palette === 'system'
+            ? (isDark ? '#101417' : '#F7F9FC')
+            : (isDark ? '#181111' : '#FFF8F7');
+          document.documentElement.style.backgroundColor = bg;
+          if (isDark) document.documentElement.classList.add('dark');
+          document.documentElement.setAttribute('data-palette', palette);
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

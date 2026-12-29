@@ -7,6 +7,7 @@ import {
   ColorPalette,
   ExamSessionRecord,
   FocusMode,
+  FocusModeClock,
   ICABGrade,
   PaperPrepState,
   SessionEntryStatus,
@@ -48,6 +49,11 @@ declare global {
         elapsedDays: number,
         totalDays: number
       ) => void;
+      getAppVersionName?: () => string;
+      getAppVersionCode?: () => number;
+      canInstallApks?: () => boolean;
+      openInstallPermissionSettings?: () => void;
+      downloadAndInstallApk?: (apkUrl: string, versionName: string) => void;
     };
   }
 }
@@ -177,6 +183,29 @@ export function createInitialSeedState(): TrackerState {
       note: '',
       isBreak: false,
     },
+    focusTimers: {
+      pomodoro: {
+        running: false,
+        targetMinutes: 25,
+        startedAt: null,
+        accumulatedMs: 0,
+        isBreak: false,
+      },
+      deepWork: {
+        running: false,
+        targetMinutes: 50,
+        startedAt: null,
+        accumulatedMs: 0,
+        isBreak: false,
+      },
+      stopwatch: {
+        running: false,
+        targetMinutes: 0,
+        startedAt: null,
+        accumulatedMs: 0,
+        isBreak: false,
+      },
+    },
     studyNotificationsEnabled: true,
     themeMode: 'system',
     colorPalette: 'ca',
@@ -247,6 +276,43 @@ export function migrateState(raw: unknown): TrackerState {
         ? candidate.focusTimer.objectives
         : [],
     },
+    focusTimers: (() => {
+      const legacy = candidate.focusTimer;
+      const incoming = candidate.focusTimers;
+      const seedMode = (mode: FocusMode, defaultTarget: number): FocusModeClock => {
+        const fromMap = incoming?.[mode];
+        if (fromMap && typeof fromMap === 'object') {
+          return {
+            running: Boolean(fromMap.running),
+            targetMinutes:
+              typeof fromMap.targetMinutes === 'number' && fromMap.targetMinutes >= 0
+                ? fromMap.targetMinutes
+                : defaultTarget,
+            startedAt: typeof fromMap.startedAt === 'number' ? fromMap.startedAt : null,
+            accumulatedMs: Math.max(0, Number(fromMap.accumulatedMs) || 0),
+            isBreak: Boolean(fromMap.isBreak),
+          };
+        }
+        if (legacy && legacy.mode === mode) {
+          return {
+            running: Boolean(legacy.running),
+            targetMinutes:
+              typeof legacy.targetMinutes === 'number' && legacy.targetMinutes >= 0
+                ? legacy.targetMinutes
+                : defaultTarget,
+            startedAt: typeof legacy.startedAt === 'number' ? legacy.startedAt : null,
+            accumulatedMs: Math.max(0, Number(legacy.accumulatedMs) || 0),
+            isBreak: Boolean(legacy.isBreak),
+          };
+        }
+        return {...base.focusTimers[mode]};
+      };
+      return {
+        pomodoro: seedMode('pomodoro', 25),
+        deepWork: seedMode('deepWork', 50),
+        stopwatch: seedMode('stopwatch', 0),
+      };
+    })(),
     studyNotificationsEnabled:
       typeof candidate.studyNotificationsEnabled === 'boolean'
         ? candidate.studyNotificationsEnabled
@@ -766,7 +832,7 @@ export function useTrackerStore() {
 
   const removePastPaperSession = useCallback(
     (label: string) => {
-      // Built-in ICAB past paper sessions are protected and cannot be deleted
+      // Built-in ICAB past paper sessions are protected inside PapersScreen
       if (INITIAL_PAST_PAPER_SESSIONS.includes(label)) {
         triggerHaptic('reject', 18);
         return;
@@ -780,6 +846,87 @@ export function useTrackerStore() {
           nextPrep[k] = {
             ...p,
             pastPaperTarget: Math.min(p.pastPaperTarget, nextList.length),
+          };
+        }
+        return {...prev, pastPaperSessions: nextList, paperPrep: nextPrep};
+      });
+    },
+    [update]
+  );
+
+  // Universal Session List management (Settings): rename, reorder, and delete with cascade
+  const renamePastPaperSession = useCallback(
+    (oldLabel: string, newLabel: string): boolean => {
+      const trimmed = newLabel.trim();
+      if (!trimmed || trimmed === oldLabel) return false;
+      let ok = true;
+      update((prev) => {
+        if (prev.pastPaperSessions.includes(trimmed)) {
+          ok = false;
+          return prev;
+        }
+        const nextList = prev.pastPaperSessions.map((s) => (s === oldLabel ? trimmed : s));
+        const nextPrep: Record<string, PaperPrepState> = {};
+        for (const [k, p] of Object.entries(prev.paperPrep)) {
+          nextPrep[k] = {
+            ...p,
+            pastPapers: p.pastPapers.map((s) => (s === oldLabel ? trimmed : s)),
+            revisionRounds: p.revisionRounds.map((r) => ({
+              ...r,
+              pastPapers: r.pastPapers.map((s) => (s === oldLabel ? trimmed : s)),
+            })),
+          };
+        }
+        const nextLogs = prev.studyLogs.map((l) =>
+          l.pastPaperSession === oldLabel ? {...l, pastPaperSession: trimmed} : l
+        );
+        const nextFocus =
+          prev.focusTimer.pastPaperSession === oldLabel
+            ? {...prev.focusTimer, pastPaperSession: trimmed}
+            : prev.focusTimer;
+        return {
+          ...prev,
+          pastPaperSessions: nextList,
+          paperPrep: nextPrep,
+          studyLogs: nextLogs,
+          focusTimer: nextFocus,
+        };
+      });
+      triggerHaptic(ok ? 'confirm' : 'reject', 12);
+      return ok;
+    },
+    [update]
+  );
+
+  const reorderPastPaperSession = useCallback(
+    (label: string, direction: 'up' | 'down') => {
+      triggerHaptic('tap', 8);
+      update((prev) => {
+        const idx = prev.pastPaperSessions.indexOf(label);
+        if (idx === -1) return prev;
+        const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+        if (swapIdx < 0 || swapIdx >= prev.pastPaperSessions.length) return prev;
+        const nextList = [...prev.pastPaperSessions];
+        const tmp = nextList[idx];
+        nextList[idx] = nextList[swapIdx];
+        nextList[swapIdx] = tmp;
+        return {...prev, pastPaperSessions: nextList};
+      });
+    },
+    [update]
+  );
+
+  const deleteUniversalSession = useCallback(
+    (label: string) => {
+      triggerHaptic('reject', 16);
+      update((prev) => {
+        const nextList = prev.pastPaperSessions.filter((s) => s !== label);
+        const nextPrep: Record<string, PaperPrepState> = {};
+        for (const [k, p] of Object.entries(prev.paperPrep)) {
+          nextPrep[k] = {
+            ...p,
+            pastPaperTarget:
+              nextList.length > 0 ? Math.min(p.pastPaperTarget, nextList.length) : p.pastPaperTarget,
           };
         }
         return {...prev, pastPaperSessions: nextList, paperPrep: nextPrep};
@@ -877,10 +1024,21 @@ export function useTrackerStore() {
         eligibilityOverrideReason?: string;
         examDate?: string;
         conversionCompleted?: boolean;
+        initialImprovementPoints?: string[];
       }
     ) => {
       triggerHaptic('confirm', 12);
       update((prev) => {
+        const extraPoints = (patch.initialImprovementPoints || [])
+          .map((t) => t.trim())
+          .filter(Boolean)
+          .map((text, i) => ({
+            id: `imp-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+            text,
+            done: false,
+            createdAt: new Date().toISOString().slice(0, 10),
+          }));
+
         const nextSessions = prev.sessions.map((session) => {
           if (session.id !== sessionId) return session;
           const idx = session.entries.findIndex((e) => e.paperId === paperId);
@@ -897,17 +1055,23 @@ export function useTrackerStore() {
                   eligibilityOverrideReason: patch.eligibilityOverrideReason,
                   examDate: patch.examDate,
                   conversionCompleted: patch.conversionCompleted,
-                  improvementPoints: [],
+                  improvementPoints: extraPoints,
                   loggedAt: new Date().toISOString().slice(0, 10),
                 },
               ],
             };
           }
           const updatedEntries = [...session.entries];
+          const existing = updatedEntries[idx];
+          const {initialImprovementPoints: _unused, ...cleanPatch} = patch;
           updatedEntries[idx] = {
-            ...updatedEntries[idx],
-            ...patch,
-            status: patch.status || (patch.grade ? 'graded' : updatedEntries[idx].status),
+            ...existing,
+            ...cleanPatch,
+            status: patch.status || (patch.grade ? 'graded' : existing.status),
+            improvementPoints:
+              extraPoints.length > 0
+                ? [...existing.improvementPoints, ...extraPoints]
+                : existing.improvementPoints,
           };
           return {...session, entries: updatedEntries};
         });
@@ -1204,7 +1368,7 @@ export function useTrackerStore() {
     [update]
   );
 
-  // Focus timer (wall-clock safe across app close / refresh)
+  // Independent focus timers per mode (wall-clock safe across app close / refresh)
   const setFocusConfig = useCallback(
     (
       patch: Partial<{
@@ -1221,57 +1385,116 @@ export function useTrackerStore() {
       }>
     ) => {
       triggerHaptic('tap', 8);
-      update((prev) => ({...prev, focusTimer: {...prev.focusTimer, ...patch}}));
+      update((prev) => {
+        const nextMode = patch.mode ?? prev.focusTimer.mode;
+        const nextModeClock: FocusModeClock = {
+          ...prev.focusTimers[nextMode],
+          ...(patch.targetMinutes !== undefined ? {targetMinutes: patch.targetMinutes} : {}),
+          ...(patch.isBreak !== undefined ? {isBreak: patch.isBreak} : {}),
+        };
+        const nextTimers: Record<FocusMode, FocusModeClock> = {
+          ...prev.focusTimers,
+          [nextMode]: nextModeClock,
+        };
+        return {
+          ...prev,
+          focusTimers: nextTimers,
+          focusTimer: {
+            ...prev.focusTimer,
+            ...patch,
+            mode: nextMode,
+            running: nextModeClock.running,
+            targetMinutes: nextModeClock.targetMinutes,
+            startedAt: nextModeClock.startedAt,
+            accumulatedMs: nextModeClock.accumulatedMs,
+            isBreak: nextModeClock.isBreak,
+          },
+        };
+      });
     },
     [update]
   );
 
-  const startPauseFocusTimer = useCallback(() => {
-    triggerHaptic('confirm', 16);
-    update((prev) => {
-      const ft = prev.focusTimer;
-      if (ft.running) {
-        const extra = ft.startedAt ? Date.now() - ft.startedAt : 0;
+  const startPauseFocusTimer = useCallback(
+    (modeArg?: FocusMode) => {
+      triggerHaptic('confirm', 16);
+      update((prev) => {
+        const targetMode = modeArg ?? prev.focusTimer.mode;
+        const clock = prev.focusTimers[targetMode];
+        const nextClock: FocusModeClock = clock.running
+          ? {
+              ...clock,
+              running: false,
+              startedAt: null,
+              accumulatedMs: clock.accumulatedMs + (clock.startedAt ? Date.now() - clock.startedAt : 0),
+            }
+          : {
+              ...clock,
+              running: true,
+              startedAt: Date.now(),
+            };
+        const nextTimers = {...prev.focusTimers, [targetMode]: nextClock};
+        const shouldMirror = targetMode === prev.focusTimer.mode;
         return {
           ...prev,
-          focusTimer: {
-            ...ft,
-            running: false,
-            startedAt: null,
-            accumulatedMs: ft.accumulatedMs + extra,
-          },
+          focusTimers: nextTimers,
+          focusTimer: shouldMirror
+            ? {
+                ...prev.focusTimer,
+                running: nextClock.running,
+                targetMinutes: nextClock.targetMinutes,
+                startedAt: nextClock.startedAt,
+                accumulatedMs: nextClock.accumulatedMs,
+                isBreak: nextClock.isBreak,
+              }
+            : prev.focusTimer,
         };
-      }
-      return {
-        ...prev,
-        focusTimer: {
-          ...ft,
-          running: true,
-          startedAt: Date.now(),
-        },
-      };
-    });
-  }, [update]);
+      });
+    },
+    [update]
+  );
 
-  const resetFocusTimer = useCallback(() => {
-    triggerHaptic('tap', 10);
-    update((prev) => ({
-      ...prev,
-      focusTimer: {
-        ...prev.focusTimer,
-        running: false,
-        startedAt: null,
-        accumulatedMs: 0,
-      },
-    }));
-    window.CATrackerBridge?.cancelStudyNotification?.();
-  }, [update]);
+  const resetFocusTimer = useCallback(
+    (modeArg?: FocusMode) => {
+      triggerHaptic('tap', 10);
+      update((prev) => {
+        const targetMode = modeArg ?? prev.focusTimer.mode;
+        const nextClock: FocusModeClock = {
+          ...prev.focusTimers[targetMode],
+          running: false,
+          startedAt: null,
+          accumulatedMs: 0,
+        };
+        const nextTimers = {...prev.focusTimers, [targetMode]: nextClock};
+        const shouldMirror = targetMode === prev.focusTimer.mode;
+        const anyStillRunning = Object.values(nextTimers).some((c) => c.running);
+        if (!anyStillRunning) {
+          window.CATrackerBridge?.cancelStudyNotification?.();
+        }
+        return {
+          ...prev,
+          focusTimers: nextTimers,
+          focusTimer: shouldMirror
+            ? {
+                ...prev.focusTimer,
+                running: false,
+                startedAt: null,
+                accumulatedMs: 0,
+              }
+            : prev.focusTimer,
+        };
+      });
+    },
+    [update]
+  );
 
   const completeFocusSessionWithObjectives = useCallback(
-    (completedIds: string[], noteOverride?: string): number => {
+    (completedIds: string[], noteOverride?: string, modeArg?: FocusMode): number => {
       const ft = state.focusTimer;
+      const targetMode = modeArg ?? ft.mode;
+      const clock = state.focusTimers[targetMode];
       const elapsedMs =
-        ft.accumulatedMs + (ft.running && ft.startedAt ? Date.now() - ft.startedAt : 0);
+        clock.accumulatedMs + (clock.running && clock.startedAt ? Date.now() - clock.startedAt : 0);
       const minutes = Math.max(1, Math.round(elapsedMs / 60000));
       const now = new Date();
       const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -1395,29 +1618,46 @@ export function useTrackerStore() {
           sourceRoundNo: roundNo,
           note:
             (noteOverride !== undefined ? noteOverride.trim() : ft.note.trim()) ||
-            `${ft.mode === 'pomodoro' ? 'Pomodoro' : ft.mode === 'deepWork' ? 'Deep flow' : 'Focus'} session`,
+            'Focus session',
           source: 'focus',
           createdAt: new Date().toISOString(),
         };
+
+        const clearedClock: FocusModeClock = {
+          ...prev.focusTimers[targetMode],
+          running: false,
+          startedAt: null,
+          accumulatedMs: 0,
+        };
+        const nextTimers = {...prev.focusTimers, [targetMode]: clearedClock};
 
         return {
           ...prev,
           paperPrep: nextPrep,
           additionalMaterials: nextAdditional,
           studyLogs: [newLog, ...prev.studyLogs],
-          focusTimer: {
-            ...prev.focusTimer,
-            running: false,
-            startedAt: null,
-            accumulatedMs: 0,
-          },
+          focusTimers: nextTimers,
+          focusTimer:
+            prev.focusTimer.mode === targetMode
+              ? {
+                  ...prev.focusTimer,
+                  running: false,
+                  startedAt: null,
+                  accumulatedMs: 0,
+                }
+              : prev.focusTimer,
         };
       });
 
-      window.CATrackerBridge?.cancelStudyNotification?.();
+      const anyOtherRunning = (Object.keys(state.focusTimers) as FocusMode[]).some(
+        (m) => m !== targetMode && state.focusTimers[m].running
+      );
+      if (!anyOtherRunning) {
+        window.CATrackerBridge?.cancelStudyNotification?.();
+      }
       return minutes;
     },
-    [state.focusTimer, update]
+    [state.focusTimer, state.focusTimers, update]
   );
 
   const saveAndResetFocusTimer = useCallback(() => {
@@ -1534,6 +1774,9 @@ export function useTrackerStore() {
     deleteRevisionRound,
     addPastPaperSession,
     removePastPaperSession,
+    renamePastPaperSession,
+    reorderPastPaperSession,
+    deleteUniversalSession,
     updateUpcomingSessionDate,
     updateExamSession,
     upsertSessionEntry,

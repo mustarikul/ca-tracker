@@ -1,6 +1,7 @@
 import React, {useEffect, useMemo, useRef} from 'react';
 import {X} from 'lucide-react';
 import {useBackHandler} from '../../utils/backStack';
+import {triggerHaptic} from '../../utils/haptics';
 
 /**
  * Material 3 Expressive Contained Loading Indicator for short waits.
@@ -27,6 +28,111 @@ export function ContainedLoader({label = 'Updating...', size = 'md'}: {label?: s
           {label}
         </span>
       )}
+    </div>
+  );
+}
+
+export interface M3TabOption<T extends string = string> {
+  id: T;
+  label: string;
+  icon?: React.ReactNode;
+  badgeDot?: boolean;
+}
+
+/**
+ * Material 3 Expressive segmented tab bar with a smooth spring-driven sliding pill
+ * and tactile haptic feedback on every switch.
+ */
+export function M3SegmentedTabs<T extends string = string>({
+  options,
+  value,
+  onChange,
+  variant = 'surface',
+  size = 'md',
+  className = '',
+}: {
+  options: M3TabOption<T>[];
+  value: T;
+  onChange: (id: T) => void;
+  variant?: 'surface' | 'primary';
+  size?: 'sm' | 'md';
+  className?: string;
+}) {
+  const activeIdx = Math.max(
+    0,
+    options.findIndex((o) => o.id === value)
+  );
+  const count = Math.max(1, options.length);
+  const hClass = size === 'sm' ? 'h-9' : 'h-10';
+
+  return (
+    <div
+      role="tablist"
+      className={`relative p-1 rounded-full grid select-none ${className}`}
+      style={{
+        gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))`,
+        backgroundColor: 'var(--m3-surface-container-high)',
+      }}
+    >
+      {/* Sliding active pill indicator */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1 bottom-1 left-1 rounded-full transition-transform motion-spring"
+        style={{
+          width: `calc((100% - 8px) / ${count})`,
+          transform: `translateX(${activeIdx * 100}%)`,
+          backgroundColor:
+            variant === 'primary' ? 'var(--m3-primary)' : 'var(--m3-surface-container-lowest)',
+          boxShadow:
+            variant === 'primary'
+              ? '0 4px 12px -4px color-mix(in srgb, var(--m3-primary) 55%, transparent)'
+              : '0 2px 8px -2px rgba(0,0,0,0.12)',
+        }}
+      />
+
+      {options.map((opt) => {
+        const active = opt.id === value;
+        const activeColor =
+          variant === 'primary' ? 'var(--m3-on-primary)' : 'var(--m3-on-surface)';
+        const inactiveColor = 'var(--m3-on-surface-variant)';
+
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => {
+              if (opt.id !== value) {
+                triggerHaptic('tap', 10);
+                onChange(opt.id);
+              }
+            }}
+            className={`relative z-10 ${hClass} rounded-full px-1.5 text-[12px] flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors duration-200 press-scale ${
+              active ? 'font-bold' : 'font-semibold opacity-85 hover:opacity-100'
+            }`}
+            style={{
+              color: active ? activeColor : inactiveColor,
+            }}
+          >
+            {opt.icon}
+            <span className="truncate">{opt.label}</span>
+            {opt.badgeDot && (
+              <span
+                aria-hidden="true"
+                className="w-1.5 h-1.5 rounded-full shrink-0 animate-pulse"
+                style={{
+                  backgroundColor: active
+                    ? variant === 'primary'
+                      ? 'var(--m3-on-primary)'
+                      : 'var(--m3-primary)'
+                    : 'var(--m3-primary)',
+                }}
+              />
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }

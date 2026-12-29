@@ -6,12 +6,11 @@ import {
   ChevronRight,
   Clock,
   Copy,
-  Play,
   Settings2,
   ShieldCheck,
 } from 'lucide-react';
 import {ICAB_PAPERS, PAPER_BY_ID} from '../../data/icabCurriculum';
-import {triggerHaptic} from '../../store/useTrackerStore';
+import {triggerHaptic} from '../../utils/haptics';
 import {AppTab, PaperLevel, TrackerState} from '../../types/icab';
 import {
   computeArticleshipSummary,
@@ -39,7 +38,6 @@ interface JourneyScreenProps {
   onUpdateArticleship: (start: string, end: string, firmName?: string) => void;
   onToggleArticleshipConfirm: (confirmed: boolean) => void;
   onUpdateSessionDate: (sessionId: string, startDate: string) => void;
-  onStartQuickFocus: () => void;
 }
 
 export function JourneyScreen({
@@ -50,7 +48,6 @@ export function JourneyScreen({
   onUpdateArticleship,
   onToggleArticleshipConfirm,
   onUpdateSessionDate,
-  onStartQuickFocus,
 }: JourneyScreenProps) {
   const [now, setNow] = useState(() => new Date());
   const [editingArticleship, setEditingArticleship] = useState(false);
@@ -635,15 +632,27 @@ export function JourneyScreen({
         </section>
       )}
 
-      {/* Study Focus Quick Launch */}
+      {/* Next Session Target Subjects Study Hours Card (replaces Focus quick launch) */}
       <section
-        className="rounded-[28px] p-4 flex items-center justify-between gap-3"
+        className="rounded-[28px] p-5 space-y-4"
         style={{
           backgroundColor: 'var(--m3-secondary-container)',
           color: 'var(--m3-on-secondary-container)',
         }}
       >
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[11.5px] font-semibold opacity-80">
+              Study hours · {upcomingSession?.name || 'Next session'}
+            </p>
+            <div className="flex items-baseline gap-2 mt-1">
+              <span className="text-[40px] font-extrabold leading-none tracking-tight tabular-nums-expressive font-display">
+                {formatDurationCompact(totalTargetStudyMinutes)}
+              </span>
+              <span className="text-[13px] font-semibold opacity-80">logged</span>
+            </div>
+          </div>
+
           <div
             className="w-11 h-11 rounded-[16px] flex items-center justify-center shrink-0"
             style={{
@@ -653,24 +662,63 @@ export function JourneyScreen({
           >
             <Clock className="w-5 h-5" />
           </div>
-          <div className="min-w-0">
-            <div className="text-[14px] font-bold truncate">
-              {formatDurationCompact(totalTargetStudyMinutes)} logged
-            </div>
-            <div className="text-[11px] opacity-80 truncate">
-              For {upcomingSession?.name || 'upcoming'} targets
-            </div>
-          </div>
         </div>
-        <button
-          type="button"
-          onClick={onStartQuickFocus}
-          className="h-10 px-4 rounded-full text-[12px] font-semibold flex items-center gap-1.5 press-scale shrink-0"
-          style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
-        >
-          <Play className="w-3.5 h-3.5 fill-current" />
-          {state.focusTimer.running ? 'Open timer' : 'Focus'}
-        </button>
+
+        {upcomingSession && upcomingSession.entries.length > 0 ? (
+          <div className="space-y-2.5 pt-1">
+            {upcomingSession.entries.map((entry) => {
+              const p = PAPER_BY_ID[entry.paperId];
+              if (!p) return null;
+              const mins = state.studyLogs
+                .filter((l) => l.paperId === p.id && l.kind !== 'additional')
+                .reduce((sum, l) => sum + l.durationMinutes, 0);
+              const goalHours = state.paperPrep[p.id]?.targetHours || 0;
+              const sharePct =
+                goalHours > 0
+                  ? Math.min(100, (mins / 60 / goalHours) * 100)
+                  : totalTargetStudyMinutes > 0
+                  ? Math.min(100, (mins / totalTargetStudyMinutes) * 100)
+                  : 0;
+
+              return (
+                <button
+                  key={entry.paperId}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('tap', 8);
+                    onOpenPaperChecklist(entry.paperId);
+                  }}
+                  className="w-full text-left rounded-[18px] p-3 space-y-1.5 press-scale"
+                  style={{backgroundColor: 'rgba(255,255,255,0.34)'}}
+                >
+                  <div className="flex items-center justify-between gap-2 text-[12.5px]">
+                    <span className="font-bold truncate">{p.shortName}</span>
+                    <span className="font-extrabold tabular-nums-expressive shrink-0">
+                      {formatDurationCompact(mins)}
+                      {goalHours > 0 ? ` / ${goalHours}h` : ''}
+                    </span>
+                  </div>
+                  <div
+                    className="h-2 w-full rounded-full overflow-hidden"
+                    style={{backgroundColor: 'rgba(0,0,0,0.1)'}}
+                  >
+                    <div
+                      className="h-full rounded-full transition-[width] duration-500"
+                      style={{
+                        width: sharePct > 0 ? `${Math.max(4, sharePct)}%` : '0%',
+                        backgroundColor: 'var(--m3-primary)',
+                      }}
+                    />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="text-[12px] opacity-80 leading-snug">
+            Add target papers to your next exam session to track combined study hours here.
+          </p>
+        )}
       </section>
 
       {/* Edit Articleship Dates Sheet */}
