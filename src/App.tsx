@@ -402,10 +402,13 @@ export default function App() {
   if (isNativeAndroid) {
     return (
       <div
-        className="relative min-h-screen w-full flex flex-col"
+        className="relative min-h-[100dvh] w-full flex flex-col"
         style={{backgroundColor: 'var(--m3-surface)', color: 'var(--m3-on-surface)'}}
       >
-        <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 pt-2 pb-24">
+        <div
+          className="flex-1 overflow-y-auto overflow-x-hidden px-4 pt-2"
+          style={{paddingBottom: 'calc(96px + env(safe-area-inset-bottom, 0px))'}}
+        >
           {screenContent}
         </div>
 

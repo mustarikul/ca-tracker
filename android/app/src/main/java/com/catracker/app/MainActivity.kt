@@ -60,6 +60,7 @@ class MainActivity : AppCompatActivity() {
     private var lastBarTopPx: Int = 0
     private var lastBarRightPx: Int = 0
     private var lastBarBottomPx: Int = 0
+    private var lastImeBottomPx: Int = 0
     private var fullscreenFocusActive: Boolean = false
     private var fullscreenLockOverlayActive: Boolean = false
     private var previousInterruptionFilter: Int? = null
@@ -117,6 +118,14 @@ class MainActivity : AppCompatActivity() {
         val initialBgColor = Color.parseColor(initialBgHex)
         window.setBackgroundDrawable(ColorDrawable(initialBgColor))
         window.decorView.setBackgroundColor(initialBgColor)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
 
         rootContainer = FrameLayout(this).apply {
             layoutParams = ViewGroup.LayoutParams(
@@ -143,15 +152,17 @@ class MainActivity : AppCompatActivity() {
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            val bottomPx = maxOf(bars.bottom, ime.bottom)
             lastBarLeftPx = bars.left
             lastBarTopPx = bars.top
             lastBarRightPx = bars.right
-            lastBarBottomPx = bottomPx
+            lastBarBottomPx = bars.bottom
+            lastImeBottomPx = ime.bottom
             if (fullscreenFocusActive) {
                 view.setPadding(0, 0, 0, 0)
             } else {
-                view.setPadding(bars.left, bars.top, bars.right, bottomPx)
+                // Draw edge-to-edge behind Android's navigation gesture pill;
+                // only reserve bottom space when the soft keyboard (IME) is open.
+                view.setPadding(bars.left, bars.top, bars.right, ime.bottom)
             }
 
             insetTopDp = (bars.top / density).toInt()
@@ -358,7 +369,7 @@ class MainActivity : AppCompatActivity() {
             }
         } else {
             controller.show(WindowInsetsCompat.Type.systemBars())
-            rootContainer.setPadding(lastBarLeftPx, lastBarTopPx, lastBarRightPx, lastBarBottomPx)
+            rootContainer.setPadding(lastBarLeftPx, lastBarTopPx, lastBarRightPx, lastImeBottomPx)
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val attrs = window.attributes
@@ -416,6 +427,14 @@ class MainActivity : AppCompatActivity() {
                     val color = Color.parseColor(bgHex)
                     rootContainer.setBackgroundColor(color)
                     window.decorView.setBackgroundColor(color)
+                    @Suppress("DEPRECATION")
+                    window.statusBarColor = Color.TRANSPARENT
+                    @Suppress("DEPRECATION")
+                    window.navigationBarColor = Color.TRANSPARENT
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        window.isNavigationBarContrastEnforced = false
+                        window.isStatusBarContrastEnforced = false
+                    }
                     val controller = WindowInsetsControllerCompat(window, window.decorView)
                     controller.isAppearanceLightStatusBars = isLight
                     controller.isAppearanceLightNavigationBars = isLight
