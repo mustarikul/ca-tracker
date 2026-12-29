@@ -30,11 +30,14 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
+import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -57,6 +60,7 @@ class MainActivity : AppCompatActivity() {
     private var fullscreenLockOverlayActive: Boolean = false
     private var previousInterruptionFilter: Int? = null
     private var appEnabledDnd: Boolean = false
+    private var pendingUpdateApkFile: File? = null
 
     private val fileChooserLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -255,6 +259,43 @@ class MainActivity : AppCompatActivity() {
         )
         if (fullscreenFocusActive) {
             applyFullscreenAndLockScreen(true, fullscreenLockOverlayActive)
+        }
+        // Automatically resume install prompt once user grants "Install unknown apps"
+        val pendingApk = pendingUpdateApkFile
+        if (pendingApk != null && pendingApk.exists() && canRequestApkInstall()) {
+            pendingUpdateApkFile = null
+            launchApkInstaller(pendingApk)
+        }
+    }
+
+    private fun canRequestApkInstall(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            packageManager.canRequestPackageInstalls()
+        } else {
+            true
+        }
+    }
+
+    private fun launchApkInstaller(apkFile: File) {
+        runOnUiThread {
+            try {
+                val apkUri = FileProvider.getUriForFile(
+                    this,
+                    "$packageName.fileprovider",
+                    apkFile
+                )
+                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(apkUri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(installIntent)
+            } catch (e: Exception) {
+                emitUpdateEvent(
+                    "catracker-update-error",
+                    JSONObject().put("message", e.message ?: "Unable to launch package installer.")
+                )
+            }
         }
     }
 
@@ -577,6 +618,180 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun getAppVersionCode(): Int = BuildConfig.VERSION_CODE
+
+        @JavascriptInterface
+        fun canInstallApks(): Boolean = canRequestApkInstall()
+
+        @JavascriptInterface
+        fun openInstallPermissionSettings() {
+            runOnUiThread {
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        val intent = Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:$packageName")
+                        ).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(intent)
+                    }
+                } catch (_: Exception) {
+                    emitUpdateEvent(
+                        "catracker-update-error",
+                        JSONObject().put("message", "Unable to open install permission settings.")
+                    )
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun installDownloadedApk() {
+            val file = pendingUpdateApkFile ?: File(File(cacheDir, "updates"), "ca-tracker-update.apk")
+            if (!file.exists()) {
+                emitUpdateEvent(
+                    "catracker-update-error",
+                    JSONObject().put("message", "Downloaded update file not found. Please retry.")
+                )
+                return
+            }
+            if (!canRequestApkInstall()) {
+                pendingUpdateApkFile = file
+                emitUpdateEvent(
+                    "catracker-update-permission-needed",
+                    JSONObject().put("fileName", file.name)
+                )
+                return
+            }
+            pendingUpdateApkFile = null
+            launchApkInstaller(file)
+        }
+
+        @JavascriptInterface
+        fun downloadAndInstallApk(apkUrl: String, fileName: String) {
+            val cleanUrl = apkUrl.trim()
+            if (!cleanUrl.startsWith("https://")) {
+                emitUpdateEvent(
+                    "catracker-update-error",
+                    JSONObject().put("message", "Invalid update download URL.")
+                )
+                return
+            }
+            val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                .ifBlank { "ca-tracker-update.apk" }
+
+            updateExecutor.execute {
+                var conn: HttpURLConnection? = null
+                try {
+                    val updatesDir = File(cacheDir, "updates")
+                    if (!updatesDir.exists()) updatesDir.mkdirs()
+                    // Clear previous APK files to keep app cache lean
+                    updatesDir.listFiles()?.forEach { old ->
+                        if (old.isFile && old.name.endsWith(".apk")) old.delete()
+                    }
+                    val destFile = File(updatesDir, safeName)
+
+                    var currentUrl = cleanUrl
+                    var hops = 0
+                    var opened: HttpURLConnection? = null
+                    while (hops < 8) {
+                        val next = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                            instanceFollowRedirects = true
+                            connectTimeout = 15000
+                            readTimeout = 30000
+                            setRequestProperty("User-Agent", "CATracker-Android/${BuildConfig.VERSION_NAME}")
+                        }
+                        next.connect()
+                        val code = next.responseCode
+                        if (code in 300..399) {
+                            val loc = next.getHeaderField("Location")
+                            next.disconnect()
+                            if (loc.isNullOrBlank() || !loc.startsWith("https://")) {
+                                throw IllegalStateException("Redirect failed during APK download.")
+                            }
+                            currentUrl = loc
+                            hops++
+                            continue
+                        }
+                        if (code !in 200..299) {
+                            next.disconnect()
+                            throw IllegalStateException("Download failed (HTTP $code).")
+                        }
+                        opened = next
+                        break
+                    }
+                    conn = opened ?: throw IllegalStateException("Too many redirects while downloading APK.")
+
+                    val totalBytes = conn.contentLengthLong
+                    var downloaded = 0L
+                    var lastEmitMs = 0L
+                    var lastPct = -1
+
+                    conn.inputStream.use { input ->
+                        FileOutputStream(destFile).use { output ->
+                            val buf = ByteArray(16 * 1024)
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                output.write(buf, 0, read)
+                                downloaded += read
+                                val nowMs = System.currentTimeMillis()
+                                val pct = if (totalBytes > 0L) {
+                                    ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                                } else {
+                                    -1
+                                }
+                                if (pct != lastPct && (nowMs - lastEmitMs >= 120L || pct == 100)) {
+                                    lastEmitMs = nowMs
+                                    lastPct = pct
+                                    emitUpdateEvent(
+                                        "catracker-update-progress",
+                                        JSONObject()
+                                            .put("percent", if (pct >= 0) pct else 0)
+                                            .put("downloadedBytes", downloaded)
+                                            .put("totalBytes", totalBytes)
+                                    )
+                                }
+                            }
+                            output.flush()
+                        }
+                    }
+
+                    pendingUpdateApkFile = destFile
+                    val canInstall = canRequestApkInstall()
+                    emitUpdateEvent(
+                        "catracker-update-progress",
+                        JSONObject()
+                            .put("percent", 100)
+                            .put("downloadedBytes", downloaded)
+                            .put("totalBytes", if (totalBytes > 0L) totalBytes else downloaded)
+                    )
+                    if (canInstall) {
+                        emitUpdateEvent(
+                            "catracker-update-ready",
+                            JSONObject()
+                                .put("fileName", safeName)
+                                .put("canInstall", true)
+                        )
+                        pendingUpdateApkFile = null
+                        launchApkInstaller(destFile)
+                    } else {
+                        emitUpdateEvent(
+                            "catracker-update-permission-needed",
+                            JSONObject()
+                                .put("fileName", safeName)
+                                .put("canInstall", false)
+                        )
+                    }
+                } catch (e: Exception) {
+                    emitUpdateEvent(
+                        "catracker-update-error",
+                        JSONObject().put("message", e.message ?: "Failed to download APK update.")
+                    )
+                } finally {
+                    conn?.disconnect()
+                }
+            }
+        }
 
         @JavascriptInterface
         fun fetchReleaseMetadata(@Suppress("UNUSED_PARAMETER") repoSlug: String) {

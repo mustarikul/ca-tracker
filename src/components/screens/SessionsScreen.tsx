@@ -1513,7 +1513,7 @@ export function SessionsScreen({
                     newSessionDate,
                     newSessionUpcoming,
                     {
-                      endDate: newSessionEndDate || undefined,
+                      endDate: newSessionUpcoming ? undefined : newSessionEndDate || undefined,
                     }
                   );
                   setSelectedSessionId(id);
@@ -1539,7 +1539,7 @@ export function SessionsScreen({
             className="w-full h-11 px-4 rounded-[18px] text-[13.5px] outline-none"
             style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
           />
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className={newSessionUpcoming ? 'grid grid-cols-1 gap-2.5' : 'grid grid-cols-2 gap-2.5'}>
             <button
               type="button"
               onClick={() => setPickingNewSessionField('start')}
@@ -1553,19 +1553,21 @@ export function SessionsScreen({
                 {formatDisplayDate(newSessionDate)}
               </span>
             </button>
-            <button
-              type="button"
-              onClick={() => setPickingNewSessionField('end')}
-              className="text-left p-3.5 rounded-[20px] press-scale"
-              style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
-            >
-              <span className="text-[10.5px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
-                Session end
-              </span>
-              <span className="text-[13px] font-bold tabular-nums-expressive">
-                {newSessionEndDate ? formatDisplayDate(newSessionEndDate) : 'Optional'}
-              </span>
-            </button>
+            {!newSessionUpcoming && (
+              <button
+                type="button"
+                onClick={() => setPickingNewSessionField('end')}
+                className="text-left p-3.5 rounded-[20px] press-scale"
+                style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+              >
+                <span className="text-[10.5px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
+                  Session end
+                </span>
+                <span className="text-[13px] font-bold tabular-nums-expressive">
+                  {newSessionEndDate ? formatDisplayDate(newSessionEndDate) : 'Optional'}
+                </span>
+              </button>
+            )}
           </div>
           <button
             type="button"
@@ -1670,7 +1672,7 @@ export function SessionsScreen({
                   onUpdateSession(editingSessionId, {
                     name: editSessionName.trim(),
                     startDate: editSessionDate,
-                    endDate: editSessionEndDate,
+                    endDate: editSessionUpcoming ? '' : editSessionEndDate,
                     isUpcoming: editSessionUpcoming,
                   });
                   setEditingSessionId(null);
@@ -1693,7 +1695,7 @@ export function SessionsScreen({
             className="w-full h-11 px-4 rounded-[18px] text-[13.5px] outline-none"
             style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
           />
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className={editSessionUpcoming ? 'grid grid-cols-1 gap-2.5' : 'grid grid-cols-2 gap-2.5'}>
             <button
               type="button"
               onClick={() => setPickingEditSessionField('start')}
@@ -1707,19 +1709,21 @@ export function SessionsScreen({
                 {formatDisplayDate(editSessionDate)}
               </span>
             </button>
-            <button
-              type="button"
-              onClick={() => setPickingEditSessionField('end')}
-              className="text-left p-3.5 rounded-[20px] press-scale"
-              style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
-            >
-              <span className="text-[10.5px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
-                Session end
-              </span>
-              <span className="text-[13px] font-bold tabular-nums-expressive">
-                {editSessionEndDate ? formatDisplayDate(editSessionEndDate) : 'Optional'}
-              </span>
-            </button>
+            {!editSessionUpcoming && (
+              <button
+                type="button"
+                onClick={() => setPickingEditSessionField('end')}
+                className="text-left p-3.5 rounded-[20px] press-scale"
+                style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+              >
+                <span className="text-[10.5px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
+                  Session end
+                </span>
+                <span className="text-[13px] font-bold tabular-nums-expressive">
+                  {editSessionEndDate ? formatDisplayDate(editSessionEndDate) : 'Optional'}
+                </span>
+              </button>
+            )}
           </div>
           <button
             type="button"

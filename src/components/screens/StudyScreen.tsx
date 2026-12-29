@@ -215,10 +215,18 @@ export function StudyScreen({
     setTimeout(() => setToastMsg(null), 2400);
   };
 
+  const anyTimerRunning = Boolean(
+    state.focusTimers?.deepWork?.running ||
+      state.focusTimers?.stopwatch?.running ||
+      state.focusTimer.running
+  );
+
   useEffect(() => {
+    if (!anyTimerRunning) return;
+    setTickNow(Date.now());
     const id = setInterval(() => setTickNow(Date.now()), 400);
     return () => clearInterval(id);
-  }, []);
+  }, [anyTimerRunning]);
 
   // Sync Android 12h / 24h clock format and DND permission state on resume
   useEffect(() => {

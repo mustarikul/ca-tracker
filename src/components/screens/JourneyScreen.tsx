@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {
   ArrowRight,
   Calendar,
@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  Pencil,
   Settings2,
   ShieldCheck,
 } from 'lucide-react';
@@ -65,8 +66,11 @@ export function JourneyScreen({
   const [startDraft, setStartDraft] = useState(state.articleship.startDate);
   const [endDraft, setEndDraft] = useState(state.articleship.endDate);
   const [pickingDate, setPickingDate] = useState<
-    null | 'artStart' | 'artEnd' | 'session' | 'sessionEnd'
+    null | 'artStart' | 'artEnd' | 'session'
   >(null);
+  const [editingUpcomingOpen, setEditingUpcomingOpen] = useState(false);
+  const [upcomingNameDraft, setUpcomingNameDraft] = useState('');
+  const [upcomingStartDraft, setUpcomingStartDraft] = useState('');
   const [profileSheetOpen, setProfileSheetOpen] = useState(false);
   const [regCopied, setRegCopied] = useState(false);
 
@@ -75,39 +79,63 @@ export function JourneyScreen({
     return () => clearInterval(t);
   }, []);
 
-  const statuses = computePaperStatuses(state.sessions);
-  const passedCount = ICAB_PAPERS.filter((p) => statuses[p.id]?.isPassed).length;
+  const statuses = useMemo(() => computePaperStatuses(state.sessions), [state.sessions]);
+  const passedCount = useMemo(
+    () => ICAB_PAPERS.filter((p) => statuses[p.id]?.isPassed).length,
+    [statuses]
+  );
   const totalPapers = ICAB_PAPERS.length; // 17
   const overallPct = (passedCount / totalPapers) * 100;
 
-  const levelBreakdown = (['Certificate', 'Professional', 'Advanced'] as PaperLevel[]).map((lvl) => {
-    const list = ICAB_PAPERS.filter((p) => p.level === lvl);
-    const done = list.filter((p) => statuses[p.id]?.isPassed).length;
-    return {level: lvl, done, total: list.length};
-  });
+  const levelBreakdown = useMemo(
+    () =>
+      (['Certificate', 'Professional', 'Advanced'] as PaperLevel[]).map((lvl) => {
+        const list = ICAB_PAPERS.filter((p) => p.level === lvl);
+        const done = list.filter((p) => statuses[p.id]?.isPassed).length;
+        return {level: lvl, done, total: list.length};
+      }),
+    [statuses]
+  );
 
   const artSummary = computeArticleshipSummary(state.articleship, now);
-  const upcomingSession = state.sessions.find((s) => s.isUpcoming);
+  const upcomingSession = useMemo(
+    () => state.sessions.find((s) => s.isUpcoming),
+    [state.sessions]
+  );
   const countdown = upcomingSession
     ? getUpcomingSessionCountdown(upcomingSession.startDate, now)
     : null;
-  const upcomingEnded = upcomingSession ? hasSessionEnded(upcomingSession, now) : false;
+  const upcomingEnded = upcomingSession ? hasSessionEnded({startDate: upcomingSession.startDate}, now) : false;
 
-  const sortedUpcomingEntries = upcomingSession
-    ? [...upcomingSession.entries].sort((a, b) => comparePapersByLevelAndOrder(a.paperId, b.paperId))
-    : [];
+  const sortedUpcomingEntries = useMemo(
+    () =>
+      upcomingSession
+        ? [...upcomingSession.entries].sort((a, b) =>
+            comparePapersByLevelAndOrder(a.paperId, b.paperId)
+          )
+        : [],
+    [upcomingSession]
+  );
 
-  const totalTargetStudyMinutes = state.studyLogs
-    .filter(
-      (l) =>
-        l.kind !== 'additional' &&
-        upcomingSession?.entries.some((e) => e.paperId === l.paperId)
-    )
-    .reduce((sum, l) => sum + l.durationMinutes, 0);
+  const totalTargetStudyMinutes = useMemo(
+    () =>
+      state.studyLogs
+        .filter(
+          (l) =>
+            l.kind !== 'additional' &&
+            upcomingSession?.entries.some((e) => e.paperId === l.paperId)
+        )
+        .reduce((sum, l) => sum + l.durationMinutes, 0),
+    [state.studyLogs, upcomingSession]
+  );
 
-  const totalTargetGoalHours = sortedUpcomingEntries.reduce(
-    (sum, e) => sum + (state.paperPrep[e.paperId]?.targetHours || 0),
-    0
+  const totalTargetGoalHours = useMemo(
+    () =>
+      sortedUpcomingEntries.reduce(
+        (sum, e) => sum + (state.paperPrep[e.paperId]?.targetHours || 0),
+        0
+      ),
+    [sortedUpcomingEntries, state.paperPrep]
   );
   const totalGoalProgressPct =
     totalTargetGoalHours > 0
@@ -506,7 +534,7 @@ export function JourneyScreen({
         </div>
       </section>
 
-      {/* Upcoming Session Expressive Hero with Liquid Prep-Window Bar & Conditional Log Result */}
+      {/* Upcoming Session Expressive Hero (Always Editable · Start Date Only) */}
       {upcomingSession && countdown && (
         <section
           className="rounded-[32px] p-5 space-y-4 relative overflow-hidden"
@@ -520,29 +548,51 @@ export function JourneyScreen({
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <p className="text-[11.5px] font-semibold opacity-75">
-                {upcomingEnded ? 'Session ended' : 'Next exam session'}
+                {upcomingEnded ? 'Session started' : 'Next exam session'}
               </p>
               <h2 className="text-[22px] font-extrabold tracking-tight font-display leading-tight mt-0.5 truncate">
                 {upcomingSession.name}
               </h2>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('tap', 8);
-                setPickingDate('session');
-              }}
-              className="h-8 px-3 rounded-full text-[11px] font-bold flex items-center gap-1.5 press-scale shrink-0 tabular-nums-expressive"
-              style={{
-                backgroundColor: upcomingEnded
-                  ? 'rgba(255,255,255,0.45)'
-                  : 'var(--m3-surface-container-high)',
-                color: 'var(--m3-on-surface)',
-              }}
-            >
-              <Calendar className="w-3.5 h-3.5" />
-              {formatShortDate(upcomingSession.startDate)}
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap', 8);
+                  setPickingDate('session');
+                }}
+                className="h-8 px-3 rounded-full text-[11px] font-bold flex items-center gap-1.5 press-scale shrink-0 tabular-nums-expressive"
+                style={{
+                  backgroundColor: upcomingEnded
+                    ? 'rgba(255,255,255,0.45)'
+                    : 'var(--m3-surface-container-high)',
+                  color: 'var(--m3-on-surface)',
+                }}
+                aria-label="Edit session start date"
+              >
+                <Calendar className="w-3.5 h-3.5" />
+                {formatShortDate(upcomingSession.startDate)}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap', 8);
+                  setUpcomingNameDraft(upcomingSession.name);
+                  setUpcomingStartDraft(upcomingSession.startDate);
+                  setEditingUpcomingOpen(true);
+                }}
+                className="w-8 h-8 rounded-full flex items-center justify-center press-scale shrink-0"
+                style={{
+                  backgroundColor: upcomingEnded
+                    ? 'rgba(255,255,255,0.45)'
+                    : 'var(--m3-surface-container-high)',
+                  color: 'var(--m3-on-surface)',
+                }}
+                aria-label="Edit upcoming session"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           {!upcomingEnded ? (
@@ -582,36 +632,6 @@ export function JourneyScreen({
               Tap to log result
             </button>
           )}
-
-          {/* Optional session end date row (controls when "Tap to log result" appears) */}
-          <div
-            className="rounded-[20px] px-3.5 py-2.5 flex items-center justify-between text-[11.5px]"
-            style={{
-              backgroundColor: upcomingEnded
-                ? 'rgba(255,255,255,0.34)'
-                : 'var(--m3-surface-container-high)',
-            }}
-          >
-            <span className="opacity-75 tabular-nums-expressive">
-              Session end:{' '}
-              <strong className="font-semibold opacity-100">
-                {upcomingSession.endDate
-                  ? formatDisplayDate(upcomingSession.endDate)
-                  : 'Not set'}
-              </strong>
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('tap', 8);
-                setPickingDate('sessionEnd');
-              }}
-              className="font-bold press-scale"
-              style={{color: 'var(--m3-primary)'}}
-            >
-              {upcomingSession.endDate ? 'Edit end' : 'Set end'}
-            </button>
-          </div>
 
           <div className="space-y-2.5 pt-0.5">
             <div className="flex items-center justify-between text-[12px] px-0.5">
@@ -1025,21 +1045,105 @@ export function JourneyScreen({
         open={pickingDate === 'session'}
         onClose={() => setPickingDate(null)}
         title={`${upcomingSession?.name || 'Exam'} start date`}
-        value={upcomingSession?.startDate || todayISO()}
-        onConfirm={(iso) => upcomingSession && onUpdateSessionDate(upcomingSession.id, iso)}
+        value={editingUpcomingOpen ? upcomingStartDraft : upcomingSession?.startDate || todayISO()}
+        onConfirm={(iso) => {
+          if (editingUpcomingOpen) {
+            setUpcomingStartDraft(iso);
+          } else if (upcomingSession) {
+            onUpdateSessionDate(upcomingSession.id, iso);
+          }
+        }}
       />
-      <M3DatePickerSheet
-        open={pickingDate === 'sessionEnd'}
-        onClose={() => setPickingDate(null)}
-        title={`${upcomingSession?.name || 'Exam'} end date`}
-        value={upcomingSession?.endDate || upcomingSession?.startDate || todayISO()}
-        onConfirm={(iso) =>
-          upcomingSession && onUpdateSession(upcomingSession.id, {endDate: iso})
+
+      {/* Always-Editable Active Upcoming Session Sheet (Start Date Only) */}
+      <PhoneBottomSheet
+        open={editingUpcomingOpen && Boolean(upcomingSession)}
+        onClose={() => setEditingUpcomingOpen(false)}
+        title="Edit upcoming session"
+        subtitle="Only a start date is required"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setEditingUpcomingOpen(false)}
+              className="px-4 py-2 text-sm font-medium rounded-full"
+              style={{color: 'var(--m3-primary)'}}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={!upcomingNameDraft.trim()}
+              onClick={() => {
+                if (!upcomingSession || !upcomingNameDraft.trim()) return;
+                triggerHaptic('confirm', 12);
+                onUpdateSession(upcomingSession.id, {
+                  name: upcomingNameDraft.trim(),
+                  startDate: upcomingStartDraft,
+                  endDate: '',
+                });
+                setEditingUpcomingOpen(false);
+              }}
+              className="px-5 py-2 text-sm font-semibold rounded-full press-scale disabled:opacity-45"
+              style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
+            >
+              Save
+            </button>
+          </>
         }
-        onClear={() =>
-          upcomingSession && onUpdateSession(upcomingSession.id, {endDate: ''})
-        }
-      />
+      >
+        <div className="space-y-3 py-1">
+          <div className="space-y-1">
+            <label
+              className="text-[11px] font-semibold px-1 block"
+              style={{color: 'var(--m3-on-surface-variant)'}}
+            >
+              Session name
+            </label>
+            <input
+              type="text"
+              value={upcomingNameDraft}
+              onChange={(e) => setUpcomingNameDraft(e.target.value)}
+              placeholder="e.g., May 2027"
+              className="w-full h-11 px-4 rounded-[18px] text-[13.5px] font-semibold outline-none"
+              style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('tap', 8);
+              setPickingDate('session');
+            }}
+            className="w-full text-left p-3.5 rounded-[20px] flex items-center justify-between press-scale"
+            style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+          >
+            <div>
+              <span className="text-[10.5px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
+                Session start date
+              </span>
+              <span className="text-[13.5px] font-bold tabular-nums-expressive">
+                {formatDisplayDate(upcomingStartDraft)}
+              </span>
+            </div>
+            <Calendar className="w-4 h-4 opacity-70" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setEditingUpcomingOpen(false);
+              onNavigate('sessions');
+            }}
+            className="w-full h-10 rounded-full text-[12px] font-bold press-scale"
+            style={{
+              backgroundColor: 'var(--m3-primary-container)',
+              color: 'var(--m3-on-primary-container)',
+            }}
+          >
+            Manage target papers
+          </button>
+        </div>
+      </PhoneBottomSheet>
 
       {/* Quick Candidate Profile Sheet */}
       <PhoneBottomSheet

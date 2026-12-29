@@ -187,17 +187,52 @@ export function SettingsScreen({
       });
     };
 
+    const onProgress = (ev: Event) => {
+      const d = (
+        ev as CustomEvent<{percent?: number; downloadedBytes?: number; totalBytes?: number}>
+      ).detail;
+      setUpdateState('downloading');
+      setDownloadPct(Number(d?.percent) || 0);
+      const dl = Number(d?.downloadedBytes) || 0;
+      const tot = Number(d?.totalBytes) || 0;
+      setUpdateMessage(
+        tot > 0
+          ? `Downloading ${(dl / 1048576).toFixed(1)} / ${(tot / 1048576).toFixed(1)} MB`
+          : 'Downloading update...'
+      );
+    };
+
+    const onReady = () => {
+      setUpdateState('ready');
+      setDownloadPct(100);
+      setUpdateMessage('Update downloaded. Tap Install update if the prompt did not open.');
+      triggerHaptic('confirm', 16);
+    };
+
+    const onPermNeeded = () => {
+      setUpdateState('permissionNeeded');
+      setDownloadPct(100);
+      setUpdateMessage('Allow “Install unknown apps” once to launch the installer.');
+      triggerHaptic('tap', 12);
+    };
+
     const onError = (ev: Event) => {
       const detail = (ev as CustomEvent<{message?: string}>).detail;
       setUpdateState('error');
-      setUpdateMessage(detail?.message || 'Could not open the release link.');
+      setUpdateMessage(detail?.message || 'Could not download update.');
       triggerHaptic('reject', 20);
     };
 
     window.addEventListener('catracker-update-check-result', onCheckResult);
+    window.addEventListener('catracker-update-progress', onProgress);
+    window.addEventListener('catracker-update-ready', onReady);
+    window.addEventListener('catracker-update-permission-needed', onPermNeeded);
     window.addEventListener('catracker-update-error', onError);
     return () => {
       window.removeEventListener('catracker-update-check-result', onCheckResult);
+      window.removeEventListener('catracker-update-progress', onProgress);
+      window.removeEventListener('catracker-update-ready', onReady);
+      window.removeEventListener('catracker-update-permission-needed', onPermNeeded);
       window.removeEventListener('catracker-update-error', onError);
     };
   }, [nativeVersionCode, nativeVersionName, onUpdateReleaseConfig]);
@@ -292,11 +327,13 @@ export function SettingsScreen({
   const handleDownloadAndInstall = () => {
     if (!remoteRelease?.apkUrl) return;
     triggerHaptic('confirm', 14);
-    if (isNativeAndroid && window.CATrackerBridge?.openExternalUrl) {
-      window.CATrackerBridge.openExternalUrl(remoteRelease.apkUrl);
-      setUpdateState('ready');
-      setUpdateMessage(
-        `Opened CA Tracker v${remoteRelease.version} in your browser. Tap the downloaded APK to install.`
+    if (isNativeAndroid && window.CATrackerBridge?.downloadAndInstallApk) {
+      setUpdateState('downloading');
+      setDownloadPct(0);
+      setUpdateMessage('Starting download...');
+      window.CATrackerBridge.downloadAndInstallApk(
+        remoteRelease.apkUrl,
+        remoteRelease.apkAsset || `ca-tracker-v${remoteRelease.version}.apk`
       );
       return;
     }
@@ -739,16 +776,58 @@ export function SettingsScreen({
           </div>
         )}
 
+        {updateState === 'permissionNeeded' && (
+          <div
+            className="rounded-[20px] p-3.5 space-y-2.5"
+            style={{
+              backgroundColor: 'var(--m3-tertiary-container)',
+              color: 'var(--m3-on-tertiary-container)',
+            }}
+          >
+            <p className="text-[12px] font-semibold leading-relaxed">
+              {updateMessage || 'Allow “Install unknown apps” once to launch the installer.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('confirm', 12);
+                window.CATrackerBridge?.openInstallPermissionSettings?.();
+              }}
+              className="w-full h-10 rounded-full text-[12.5px] font-bold flex items-center justify-center gap-1.5 press-scale"
+              style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
+            >
+              <Download className="w-4 h-4" />
+              Allow &amp; install
+            </button>
+          </div>
+        )}
+
         {(updateState === 'upToDate' || updateState === 'ready') && updateMessage && (
           <div
-            className="rounded-[20px] p-3.5 flex items-center gap-2.5 text-[12px] font-semibold"
+            className="rounded-[20px] p-3.5 space-y-2.5"
             style={{
               backgroundColor: 'var(--m3-success-container)',
               color: 'var(--m3-on-success-container)',
             }}
           >
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{updateMessage}</span>
+            <div className="flex items-center gap-2.5 text-[12px] font-semibold">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{updateMessage}</span>
+            </div>
+            {updateState === 'ready' && isNativeAndroid && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('confirm', 12);
+                  window.CATrackerBridge?.installDownloadedApk?.();
+                }}
+                className="w-full h-10 rounded-full text-[12.5px] font-bold flex items-center justify-center gap-1.5 press-scale"
+                style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
+              >
+                <Download className="w-4 h-4" />
+                Install update
+              </button>
+            )}
           </div>
         )}
 

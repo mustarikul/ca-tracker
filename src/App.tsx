@@ -15,7 +15,11 @@ import {SessionsScreen} from './components/screens/SessionsScreen';
 import {SettingsScreen} from './components/screens/SettingsScreen';
 import {StudyScreen} from './components/screens/StudyScreen';
 import {WidgetsShowcase} from './components/widgets/WidgetsShowcase';
-import {AvailableUpdateInfo, UpdatePromptModal} from './components/m3/UpdatePromptModal';
+import {
+  AvailableUpdateInfo,
+  UpdateModalPhase,
+  UpdatePromptModal,
+} from './components/m3/UpdatePromptModal';
 import {PAPER_BY_ID} from './data/icabCurriculum';
 import {useTrackerStore} from './store/useTrackerStore';
 import {AppTab, PaperLevel} from './types/icab';
@@ -45,6 +49,11 @@ export default function App() {
   >(undefined);
   const [availableUpdate, setAvailableUpdate] = useState<AvailableUpdateInfo | null>(null);
   const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [updatePhase, setUpdatePhase] = useState<UpdateModalPhase>('available');
+  const [updatePct, setUpdatePct] = useState(0);
+  const [updateDownloadedBytes, setUpdateDownloadedBytes] = useState(0);
+  const [updateTotalBytes, setUpdateTotalBytes] = useState(0);
+  const [updateStatusMsg, setUpdateStatusMsg] = useState<string | null>(null);
   const needsOnboarding = !store.state.articleship.hasCompletedOnboarding;
 
   const isNativeAndroid =
@@ -141,10 +150,60 @@ export default function App() {
     };
   }, [needsOnboarding, isNativeAndroid, currentVersionCode, currentVersionName]);
 
+  // Listen for native Android in-app APK download progress & install events
+  useEffect(() => {
+    if (!isNativeAndroid) return;
+    const onProgress = (ev: Event) => {
+      const d = (
+        ev as CustomEvent<{percent?: number; downloadedBytes?: number; totalBytes?: number}>
+      ).detail;
+      setUpdatePhase('downloading');
+      setUpdatePct(Number(d?.percent) || 0);
+      setUpdateDownloadedBytes(Number(d?.downloadedBytes) || 0);
+      setUpdateTotalBytes(Number(d?.totalBytes) || 0);
+    };
+    const onReady = () => {
+      setUpdatePhase('ready');
+      setUpdatePct(100);
+      setUpdateStatusMsg('Installer opened. Tap Install on the Android prompt to finish.');
+      triggerHaptic('confirm', 16);
+    };
+    const onPermNeeded = () => {
+      setUpdatePhase('permissionNeeded');
+      setUpdatePct(100);
+      setUpdateStatusMsg(null);
+      triggerHaptic('tap', 12);
+    };
+    const onError = (ev: Event) => {
+      const d = (ev as CustomEvent<{message?: string}>).detail;
+      setUpdatePhase('error');
+      setUpdateStatusMsg(d?.message || 'Could not download update right now.');
+      triggerHaptic('reject', 18);
+    };
+    window.addEventListener('catracker-update-progress', onProgress);
+    window.addEventListener('catracker-update-ready', onReady);
+    window.addEventListener('catracker-update-permission-needed', onPermNeeded);
+    window.addEventListener('catracker-update-error', onError);
+    return () => {
+      window.removeEventListener('catracker-update-progress', onProgress);
+      window.removeEventListener('catracker-update-ready', onReady);
+      window.removeEventListener('catracker-update-permission-needed', onPermNeeded);
+      window.removeEventListener('catracker-update-error', onError);
+    };
+  }, [isNativeAndroid]);
+
   const handleInstallPromptUpdate = (upd: AvailableUpdateInfo) => {
-    setUpdateDismissed(true);
-    if (isNativeAndroid && window.CATrackerBridge?.openExternalUrl) {
-      window.CATrackerBridge.openExternalUrl(upd.apkUrl);
+    setUpdateDismissed(false);
+    setUpdateStatusMsg(null);
+    if (isNativeAndroid && window.CATrackerBridge?.downloadAndInstallApk) {
+      setUpdatePhase('downloading');
+      setUpdatePct(0);
+      setUpdateDownloadedBytes(0);
+      setUpdateTotalBytes(0);
+      window.CATrackerBridge.downloadAndInstallApk(
+        upd.apkUrl,
+        upd.apkAsset || `ca-tracker-v${upd.version}.apk`
+      );
       return;
     }
     const a = document.createElement('a');
@@ -154,6 +213,8 @@ export default function App() {
     document.body.appendChild(a);
     a.click();
     a.remove();
+    setUpdatePhase('ready');
+    setUpdateStatusMsg('APK download started in your browser. Open it on Android to install.');
   };
 
   // Global Android hardware/gesture Back handler:
@@ -386,8 +447,15 @@ export default function App() {
         <UpdatePromptModal
           currentVersion={currentVersionName}
           update={updateDismissed ? null : availableUpdate}
+          phase={updatePhase}
+          progressPct={updatePct}
+          downloadedBytes={updateDownloadedBytes}
+          totalBytes={updateTotalBytes}
+          statusMessage={updateStatusMsg}
           onDismiss={() => setUpdateDismissed(true)}
           onInstall={handleInstallPromptUpdate}
+          onGrantPermission={() => window.CATrackerBridge?.openInstallPermissionSettings?.()}
+          onLaunchInstaller={() => window.CATrackerBridge?.installDownloadedApk?.()}
         />
       </div>
     );
@@ -485,8 +553,15 @@ export default function App() {
       <UpdatePromptModal
         currentVersion={currentVersionName}
         update={updateDismissed ? null : availableUpdate}
+        phase={updatePhase}
+        progressPct={updatePct}
+        downloadedBytes={updateDownloadedBytes}
+        totalBytes={updateTotalBytes}
+        statusMessage={updateStatusMsg}
         onDismiss={() => setUpdateDismissed(true)}
         onInstall={handleInstallPromptUpdate}
+        onGrantPermission={() => window.CATrackerBridge?.openInstallPermissionSettings?.()}
+        onLaunchInstaller={() => window.CATrackerBridge?.installDownloadedApk?.()}
       />
     </div>
   );

@@ -35,6 +35,10 @@ declare global {
       isDndEnabled?: () => boolean;
       setDndEnabled?: (enabled: boolean) => boolean;
       setFocusFullscreenMode?: (enabled: boolean, showOverLockScreen: boolean) => void;
+      canInstallApks?: () => boolean;
+      openInstallPermissionSettings?: () => void;
+      downloadAndInstallApk?: (apkUrl: string, fileName: string) => void;
+      installDownloadedApk?: () => void;
       saveBackupFile?: (filename: string, jsonContent: string) => void;
       syncWidget?: (
         firm: string,
