@@ -24,6 +24,16 @@ function getAudioContext(): AudioContext | null {
  * inspired by a singing bowl / acoustic marimba — gentle enough for libraries and quiet rooms.
  */
 export function playGentleCompletionChime(): void {
+  // On Android APK, play strictly on the Call audio channel (USAGE_VOICE_COMMUNICATION)
+  if (typeof window !== 'undefined' && window.CATrackerBridge?.playCallChannelChime) {
+    try {
+      window.CATrackerBridge.playCallChannelChime();
+      return;
+    } catch {
+      // fall through to Web Audio fallback
+    }
+  }
+
   const ctx = getAudioContext();
   if (!ctx) return;
 

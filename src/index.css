@@ -449,33 +449,33 @@
 }
 
 @keyframes m3-tab-enter-right {
-  from {
+  0% {
     opacity: 0;
     transform: translate3d(18px, 0, 0);
   }
-  to {
+  100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: none;
   }
 }
 
 @keyframes m3-tab-enter-left {
-  from {
+  0% {
     opacity: 0;
     transform: translate3d(-18px, 0, 0);
   }
-  to {
+  100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: none;
   }
 }
 
 .animate-m3-tab-right {
-  animation: m3-tab-enter-right 260ms cubic-bezier(0.2, 0.9, 0.28, 1) both;
+  animation: m3-tab-enter-right 240ms cubic-bezier(0.2, 0.9, 0.28, 1) backwards;
 }
 
 .animate-m3-tab-left {
-  animation: m3-tab-enter-left 260ms cubic-bezier(0.2, 0.9, 0.28, 1) both;
+  animation: m3-tab-enter-left 240ms cubic-bezier(0.2, 0.9, 0.28, 1) backwards;
 }
 
 @media (prefers-reduced-motion: reduce) {

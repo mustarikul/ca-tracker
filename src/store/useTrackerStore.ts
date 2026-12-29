@@ -35,6 +35,7 @@ declare global {
       isDndEnabled?: () => boolean;
       setDndEnabled?: (enabled: boolean) => boolean;
       setFocusFullscreenMode?: (enabled: boolean, showOverLockScreen: boolean) => void;
+      playCallChannelChime?: () => void;
       canInstallApks?: () => boolean;
       openInstallPermissionSettings?: () => void;
       downloadAndInstallApk?: (apkUrl: string, fileName: string) => void;

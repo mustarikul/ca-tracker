@@ -1,7 +1,9 @@
 import React, {useMemo, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {Check, ChevronDown, Plus, Search} from 'lucide-react';
 import {useBackHandler} from '../../utils/backStack';
 import {triggerHaptic} from '../../utils/haptics';
+import {getOverlayContainer} from '../../utils/portal';
 import {PhoneBottomSheet} from './M3Controls';
 
 export interface M3SelectOption<T extends string = string> {
@@ -340,8 +342,6 @@ export function M3ConfirmDialog({
 }) {
   const [remaining, setRemaining] = useState(countdownSeconds);
   useBackHandler(open, onClose);
-  const isNative =
-    typeof window !== 'undefined' && Boolean(window.CATrackerBridge?.isAndroidApp?.());
 
   React.useEffect(() => {
     if (!open) {
@@ -367,16 +367,19 @@ export function M3ConfirmDialog({
 
   if (!open) return null;
 
+  const container = getOverlayContainer();
+  if (!container) return null;
+
   const locked = remaining > 0;
 
-  return (
+  return createPortal(
     <div
-      className={`${isNative ? 'fixed' : 'absolute'} inset-0 z-[60] flex items-center justify-center p-5`}
+      className={`${container.isContained ? 'absolute' : 'fixed'} inset-0 z-[80] flex items-center justify-center p-5`}
       role="alertdialog"
       aria-modal="true"
     >
       <div
-        className="absolute inset-0 bg-black/50 backdrop-blur-[2px]"
+        className="absolute inset-0 bg-black/52"
         onClick={onClose}
       />
       <div
@@ -452,6 +455,7 @@ export function M3ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    container.target
   );
 }

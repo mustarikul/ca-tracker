@@ -1,7 +1,9 @@
 import React, {useEffect, useMemo, useRef} from 'react';
+import {createPortal} from 'react-dom';
 import {X} from 'lucide-react';
 import {useBackHandler} from '../../utils/backStack';
 import {triggerHaptic} from '../../utils/haptics';
+import {getOverlayContainer} from '../../utils/portal';
 
 /**
  * Material 3 Expressive Contained Loading Indicator for short waits.
@@ -477,32 +479,37 @@ export function PhoneBottomSheet({
   footer?: React.ReactNode;
 }) {
   useBackHandler(open, onClose);
-  const isNative =
-    typeof window !== 'undefined' && Boolean(window.CATrackerBridge?.isAndroidApp?.());
 
   if (!open) return null;
 
-  return (
+  const container = getOverlayContainer();
+  if (!container) return null;
+
+  return createPortal(
     <div
-      className={`${isNative ? 'fixed' : 'absolute'} inset-0 z-50 flex flex-col justify-end`}
+      className={`${container.isContained ? 'absolute' : 'fixed'} inset-0 z-[70] flex flex-col justify-end`}
       role="dialog"
       aria-modal="true"
     >
       <div
-        className="absolute inset-0 bg-black/45 backdrop-blur-[2px] transition-opacity"
+        className="absolute inset-0 bg-black/48 transition-opacity"
         onClick={onClose}
       />
       <div
-        className="relative z-10 flex flex-col max-h-[88%] rounded-t-[28px] shadow-2xl animate-m3-sheet overflow-hidden"
-        style={{backgroundColor: 'var(--m3-surface-container-low)', color: 'var(--m3-on-surface)'}}
+        className="relative z-10 flex flex-col max-h-[88%] w-full rounded-t-[28px] shadow-2xl animate-m3-sheet overflow-hidden"
+        style={{
+          backgroundColor: 'var(--m3-surface-container-low)',
+          color: 'var(--m3-on-surface)',
+          paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+        }}
       >
-        <div className="pt-2.5 pb-1 flex justify-center">
+        <div className="pt-2.5 pb-1 flex justify-center shrink-0">
           <span
             className="w-9 h-1 rounded-full opacity-40"
             style={{backgroundColor: 'var(--m3-on-surface-variant)'}}
           />
         </div>
-        <div className="flex items-start justify-between gap-3 px-5 pb-3 pt-1">
+        <div className="flex items-start justify-between gap-3 px-5 pb-3 pt-1 shrink-0">
           <div className="min-w-0">
             <h3 className="text-[19px] font-bold tracking-tight leading-snug font-display">
               {title}
@@ -525,7 +532,7 @@ export function PhoneBottomSheet({
         <div className="flex-1 overflow-y-auto phone-scroll px-5 pb-4">{children}</div>
         {footer && (
           <div
-            className="px-5 py-3.5 border-t flex items-center justify-end gap-2.5"
+            className="px-5 py-3.5 border-t flex items-center justify-end gap-2.5 shrink-0"
             style={{
               backgroundColor: 'var(--m3-surface-container-low)',
               borderColor: 'var(--m3-outline-variant)',
@@ -535,6 +542,7 @@ export function PhoneBottomSheet({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    container.target
   );
 }

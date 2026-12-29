@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {
   Lock,
   LockOpen,
@@ -15,6 +16,7 @@ import {FocusMode, StudyObjectiveItem} from '../../types/icab';
 import {formatClock} from '../../utils/calculations';
 import {triggerHaptic} from '../../utils/haptics';
 import {useBackHandler} from '../../utils/backStack';
+import {getOverlayContainer} from '../../utils/portal';
 import {
   formatSystemShortDate,
   formatSystemTime,
@@ -292,9 +294,14 @@ export function FullscreenFocusOverlay({
   const tickCount = 12;
   const milestoneIndices = isCountdown ? new Set([0, 3, 6, 9]) : new Set([0, 4, 8]);
 
-  return (
+  const container = getOverlayContainer();
+  if (!container) return null;
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-[85] h-[100dvh] w-full overflow-hidden select-none"
+      className={`${
+        container.isContained ? 'absolute inset-0 h-full w-full' : 'fixed inset-0 h-[100dvh] w-screen'
+      } z-[90] overflow-hidden select-none`}
       role="dialog"
       aria-modal="true"
       aria-label="Full screen focus mode"
@@ -315,9 +322,9 @@ export function FullscreenFocusOverlay({
         }}
       />
 
-      {/* Morphing content surface — transform + opacity + borderRadius only */}
+      {/* Full-screen single flexible card surface — zero borders, zero scrollbars */}
       <div
-        className="relative z-10 h-full w-full overflow-hidden"
+        className="relative z-10 h-full w-full overflow-hidden flex flex-col"
         style={{
           transform: surfaceTransform,
           opacity: isExpanded ? 1 : 0,
@@ -330,34 +337,42 @@ export function FullscreenFocusOverlay({
           willChange: 'transform, opacity',
         }}
       >
-        {/* Lightweight soft radial aura (no heavy CSS blur filters that drop frames) */}
+        {/* Lightweight soft radial aura */}
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute -top-32 left-1/2 w-[540px] h-[440px] -translate-x-1/2 ${
+          className={`pointer-events-none absolute -top-28 left-1/2 w-[140vw] max-w-[680px] h-[55%] -translate-x-1/2 ${
             isExpanded && running ? 'animate-m3-aura' : ''
           }`}
           style={{
-            opacity: running ? (quietMode ? 0.16 : 0.28) : quietMode ? 0.08 : 0.14,
+            opacity: running ? (quietMode ? 0.18 : 0.30) : quietMode ? 0.08 : 0.15,
             background: `radial-gradient(closest-side, ${accentVar} 0%, transparent 100%)`,
             transition: 'opacity 600ms ease',
           }}
         />
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute -bottom-36 left-1/2 w-[480px] h-[360px] -translate-x-1/2 ${
+          className={`pointer-events-none absolute -bottom-28 left-1/2 w-[130vw] max-w-[620px] h-[48%] -translate-x-1/2 ${
             isExpanded && running ? 'animate-m3-aura-alt' : ''
           }`}
           style={{
-            opacity: running ? (quietMode ? 0.11 : 0.2) : 0.08,
+            opacity: running ? (quietMode ? 0.12 : 0.22) : 0.09,
             background: 'radial-gradient(closest-side, var(--m3-secondary) 0%, transparent 100%)',
             transition: 'opacity 600ms ease',
           }}
         />
 
-        {/* Responsive viewport-locked layout — zero scrollbars on any screen height */}
-        <div className="relative z-10 h-full w-full max-w-[460px] mx-auto px-5 py-[clamp(18px,3vh,36px)] flex flex-col justify-between gap-[clamp(8px,1.5vh,18px)] overflow-hidden">
+        {/* Flexible edge-to-edge single-card layout — adapts cleanly to any screen size */}
+        <div
+          className="relative z-10 flex-1 min-h-0 w-full flex flex-col justify-between gap-[clamp(8px,1.5dvh,20px)] overflow-hidden"
+          style={{
+            paddingLeft: 'max(env(safe-area-inset-left, 0px), clamp(18px, 5vw, 32px))',
+            paddingRight: 'max(env(safe-area-inset-right, 0px), clamp(18px, 5vw, 32px))',
+            paddingTop: 'max(env(safe-area-inset-top, 0px), clamp(16px, 2.8dvh, 32px))',
+            paddingBottom: 'max(env(safe-area-inset-bottom, 0px), clamp(16px, 2.8dvh, 32px))',
+          }}
+        >
           {/* Top chrome: mode pill + live clock + exit */}
-          <div className="flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center justify-between gap-2 shrink-0 w-full">
             <div className="flex items-center gap-2 min-w-0">
               <span
                 className="h-8 px-3 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0"
@@ -738,6 +753,7 @@ export function FullscreenFocusOverlay({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    container.target
   );
 }

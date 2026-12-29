@@ -6,6 +6,9 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -50,6 +53,7 @@ class MainActivity : AppCompatActivity() {
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingBackupJson: String? = null
     private val updateExecutor = Executors.newSingleThreadExecutor()
+    private val chimeExecutor = Executors.newSingleThreadExecutor()
     private var insetTopDp: Int = 0
     private var insetBottomDp: Int = 0
     private var lastBarLeftPx: Int = 0
@@ -320,6 +324,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         updateExecutor.shutdownNow()
+        chimeExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -577,6 +582,92 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (_: Exception) {
                 false
+            }
+        }
+
+        @JavascriptInterface
+        fun playCallChannelChime() {
+            chimeExecutor.execute {
+                var track: AudioTrack? = null
+                try {
+                    val sampleRate = 24000
+                    val totalDurationSec = 2.65
+                    val numSamples = (sampleRate * totalDurationSec).toInt()
+                    val pcm = ShortArray(numSamples)
+
+                    // Warm ascending 4-note acoustic chime: C5 -> E5 -> G5 -> C6
+                    val notes = listOf(
+                        Triple(523.25, 0.00, 1.35 to 0.24),
+                        Triple(659.25, 0.22, 1.45 to 0.22),
+                        Triple(783.99, 0.44, 1.65 to 0.22),
+                        Triple(1046.50, 0.68, 1.95 to 0.18)
+                    )
+
+                    val mix = DoubleArray(numSamples)
+                    for ((freq, delaySec, durPeak) in notes) {
+                        val (durSec, peak) = durPeak
+                        val startIdx = (delaySec * sampleRate).toInt()
+                        val endIdx = minOf(numSamples, startIdx + (durSec * sampleRate).toInt())
+                        val attackSamples = (0.028 * sampleRate).toInt().coerceAtLeast(1)
+                        val twoPiF = 2.0 * Math.PI * freq
+                        val twoPiF2 = 2.0 * Math.PI * (freq * 2.0)
+                        for (i in startIdx until endIdx) {
+                            val local = i - startIdx
+                            val t = local.toDouble() / sampleRate
+                            val env = if (local < attackSamples) {
+                                local.toDouble() / attackSamples
+                            } else {
+                                Math.exp(-3.4 * (t - 0.028) / durSec)
+                            }
+                            val fundamental = Math.sin(twoPiF * t)
+                            val shimmer = 0.16 * Math.sin(twoPiF2 * t) * Math.exp(-5.0 * t / durSec)
+                            mix[i] += (fundamental + shimmer) * peak * env
+                        }
+                    }
+
+                    for (i in 0 until numSamples) {
+                        val clamped = mix[i].coerceIn(-0.92, 0.92)
+                        pcm[i] = (clamped * Short.MAX_VALUE).toInt().toShort()
+                    }
+
+                    val attributes = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+
+                    val format = AudioFormat.Builder()
+                        .setSampleRate(sampleRate)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+
+                    val minBuf = AudioTrack.getMinBufferSize(
+                        sampleRate,
+                        AudioFormat.CHANNEL_OUT_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT
+                    )
+                    val bufferSizeBytes = maxOf(minBuf, pcm.size * 2)
+
+                    track = AudioTrack.Builder()
+                        .setAudioAttributes(attributes)
+                        .setAudioFormat(format)
+                        .setBufferSizeInBytes(bufferSizeBytes)
+                        .setTransferMode(AudioTrack.MODE_STATIC)
+                        .build()
+
+                    track.write(pcm, 0, pcm.size)
+                    track.play()
+                    Thread.sleep((totalDurationSec * 1000).toLong() + 150L)
+                } catch (_: Exception) {
+                    // Safely ignore if audio hardware is unavailable
+                } finally {
+                    try {
+                        track?.stop()
+                    } catch (_: Exception) {}
+                    try {
+                        track?.release()
+                    } catch (_: Exception) {}
+                }
             }
         }
 

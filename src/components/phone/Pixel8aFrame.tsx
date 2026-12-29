@@ -59,6 +59,7 @@ export function Pixel8aFrame({
 
         {/* Inner OLED Screen */}
         <div
+          id="ca-phone-viewport"
           className="relative rounded-[38px] overflow-hidden flex flex-col h-[760px]"
           style={{backgroundColor: 'var(--m3-surface)', color: 'var(--m3-on-surface)'}}
         >

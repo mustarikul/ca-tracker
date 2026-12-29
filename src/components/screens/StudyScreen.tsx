@@ -2384,6 +2384,7 @@ export function StudyScreen({
           open={celebrateOpen}
           minutes={celebrateMins}
           paperName={activeFocusPaper.name}
+          objectivesCount={ft.objectives.length}
           onReviewAndSave={() => {
             setCelebrateOpen(false);
             setFullscreenOpen(false);

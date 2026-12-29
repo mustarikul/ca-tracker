@@ -7,8 +7,10 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import {createPortal} from 'react-dom';
 import {triggerHaptic} from '../../utils/haptics';
 import {useBackHandler} from '../../utils/backStack';
+import {getOverlayContainer} from '../../utils/portal';
 import {ExpressiveProgress} from './M3Controls';
 
 export interface AvailableUpdateInfo {
@@ -65,9 +67,12 @@ export function UpdatePromptModal({
   const trimmedNotes = (update.releaseNotes || '').trim();
   const isDownloading = phase === 'downloading';
 
-  return (
+  const container = getOverlayContainer();
+  if (!container) return null;
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-4 bg-black/55"
+      className={`${container.isContained ? 'absolute' : 'fixed'} inset-0 z-[95] flex items-end sm:items-center justify-center p-4 bg-black/55`}
       role="dialog"
       aria-modal="true"
       aria-label="App update"
@@ -316,6 +321,7 @@ export function UpdatePromptModal({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    container.target
   );
 }
