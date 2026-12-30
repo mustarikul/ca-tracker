@@ -20,12 +20,14 @@ import {
 import {triggerHaptic} from '../../utils/haptics';
 import {ChapterPart, PaperDef, PaperLevel, TrackerState} from '../../types/icab';
 import {
+  buildPastPaperArchive,
   computePaperProgress,
   computePaperStatuses,
   formatDurationCompact,
+  getPastPaperEligibleSessions,
+  getSessionReferenceCounts,
 } from '../../utils/calculations';
 import {
-  ExpressiveProgress,
   M3RadialProgress,
   M3SegmentedTabs,
   PhoneBottomSheet,
@@ -95,31 +97,48 @@ export function PapersScreen({
     [activeLevel]
   );
 
-  // Effective high-value stats for the selected level
+  // Effective high-value stats for the selected level:
+  // Readiness is averaged ONLY over papers NOT yet completed (passed/exempted excluded).
   const levelStats = useMemo(() => {
     const cleared = levelPapers.filter((p) => statuses[p.id]?.isPassed).length;
-    const studyable = levelPapers.filter((p) => !p.studyComingSoon);
-    const avgReadiness =
-      studyable.length > 0
+    const remainingStudyable = levelPapers.filter(
+      (p) => !p.studyComingSoon && !statuses[p.id]?.isPassed
+    );
+    const hasAnyStudyable = levelPapers.some((p) => !p.studyComingSoon);
+    const avgReadiness = hasAnyStudyable
+      ? remainingStudyable.length > 0
         ? Math.round(
-            studyable.reduce((acc, p) => {
+            remainingStudyable.reduce((acc, p) => {
+              const prep = state.paperPrep[p.id];
+              const eligiblePast = getPastPaperEligibleSessions(
+                state.pastPaperSessions,
+                state.sessions,
+                new Date(),
+                prep.pastPapers
+              );
               const br = computePaperProgress(
                 p,
-                state.paperPrep[p.id],
-                state.pastPaperSessions,
+                prep,
+                eligiblePast,
                 state.studyLogs,
                 0
               );
               return acc + br.totalPct;
-            }, 0) / studyable.length
+            }, 0) / remainingStudyable.length
           )
-        : Math.round((cleared / Math.max(1, levelPapers.length)) * 100);
+        : 100
+      : Math.round((cleared / Math.max(1, levelPapers.length)) * 100);
     const levelIds = new Set(levelPapers.map((p) => p.id));
     const totalMinutes = state.studyLogs
       .filter((l) => levelIds.has(l.paperId))
       .reduce((acc, l) => acc + l.durationMinutes, 0);
-    return {cleared, total: levelPapers.length, avgReadiness, totalMinutes};
-  }, [levelPapers, statuses, state.paperPrep, state.pastPaperSessions, state.studyLogs]);
+    return {
+      cleared,
+      total: levelPapers.length,
+      avgReadiness,
+      totalMinutes,
+    };
+  }, [levelPapers, statuses, state.paperPrep, state.pastPaperSessions, state.sessions, state.studyLogs]);
 
   const selectedPaper: PaperDef | null = selectedPaperId ? PAPER_BY_ID[selectedPaperId] : null;
   const selectedPrep = selectedPaper ? state.paperPrep[selectedPaper.id] : null;
@@ -219,10 +238,16 @@ export function PapersScreen({
               : 'rounded-[10px]';
           const prep = state.paperPrep[paper.id];
           const status = statuses[paper.id];
+          const eligiblePast = getPastPaperEligibleSessions(
+            state.pastPaperSessions,
+            state.sessions,
+            new Date(),
+            prep.pastPapers
+          );
           const breakdown = computePaperProgress(
             paper,
             prep,
-            state.pastPaperSessions,
+            eligiblePast,
             state.studyLogs,
             0
           );
@@ -232,7 +257,12 @@ export function PapersScreen({
               ? computePaperProgress(
                   paper,
                   prep,
-                  state.pastPaperSessions,
+                  getPastPaperEligibleSessions(
+                    state.pastPaperSessions,
+                    state.sessions,
+                    new Date(),
+                    prep.revisionRounds[latestRoundNo - 1]?.pastPapers || []
+                  ),
                   state.studyLogs,
                   latestRoundNo
                 )
@@ -404,9 +434,10 @@ export function PapersScreen({
               </span>
             </div>
           ))}
-          <p className="text-[11.5px] px-1" style={{color: 'var(--m3-on-surface-variant)'}}>
-            Case Study tracks past cases solved (50%) and study hours toward your target (50%) once
-            you set an hour target.
+          <p className="text-[11.5px] px-1 leading-relaxed" style={{color: 'var(--m3-on-surface-variant)'}}>
+            Level readiness is averaged only across papers not yet passed or exempted. Case Study
+            tracks past cases solved (50%) and study hours toward your target (50%) once you set an
+            hour target.
           </p>
         </div>
       </PhoneBottomSheet>
@@ -573,16 +604,6 @@ function PaperDetailSheet({
   const paperExtras = state.additionalMaterials.filter((m) => m.paperId === paper.id);
 
   const activeRound = Math.min(prep.activeRoundView, prep.revisionRounds.length);
-  const breakdown = computePaperProgress(
-    paper,
-    prep,
-    state.pastPaperSessions,
-    state.studyLogs,
-    activeRound
-  );
-  const statuses = computePaperStatuses(state.sessions);
-  const status = statuses[paper.id];
-
   const effectiveChapters =
     activeRound > 0 && prep.revisionRounds[activeRound - 1]
       ? prep.revisionRounds[activeRound - 1].chapters
@@ -592,16 +613,70 @@ function PaperDetailSheet({
       ? prep.revisionRounds[activeRound - 1].pastPapers
       : prep.pastPapers;
 
-  const maxTarget = state.pastPaperSessions.length;
-  const activeWindow = state.pastPaperSessions.slice(0, Math.min(prep.pastPaperTarget, maxTarget));
+  const eligiblePastSessions = useMemo(
+    () =>
+      getPastPaperEligibleSessions(
+        state.pastPaperSessions,
+        state.sessions,
+        new Date(),
+        effectivePast
+      ),
+    [state.pastPaperSessions, state.sessions, effectivePast]
+  );
+  const archiveItems = useMemo(
+    () =>
+      buildPastPaperArchive(
+        state.sessions,
+        state.customPastPaperLabels,
+        INITIAL_PAST_PAPER_SESSIONS,
+        state.pastPaperArchiveOrder
+      ),
+    [state.sessions, state.customPastPaperLabels, state.pastPaperArchiveOrder]
+  );
+  const archiveLabelKeys = useMemo(
+    () => new Set(archiveItems.map((i) => i.label.trim().toLowerCase())),
+    [archiveItems]
+  );
+  const upcomingSittings = useMemo(
+    () =>
+      state.sessions.filter(
+        (s) => s.name.trim() && !archiveLabelKeys.has(s.name.trim().toLowerCase()) && !s.name.toLowerCase().includes('unknown') && !s.name.toLowerCase().includes('cannot recall')
+      ),
+    [state.sessions, archiveLabelKeys]
+  );
+  const pastDeleteCounts = useMemo(
+    () =>
+      pastSessionToDelete ? getSessionReferenceCounts(state, pastSessionToDelete) : null,
+    [state, pastSessionToDelete]
+  );
+
+  const breakdown = computePaperProgress(
+    paper,
+    prep,
+    eligiblePastSessions,
+    state.studyLogs,
+    activeRound
+  );
+  const statuses = computePaperStatuses(state.sessions);
+  const status = statuses[paper.id];
+
+  const maxTarget = eligiblePastSessions.length;
+  const activeWindow = eligiblePastSessions.slice(0, Math.min(prep.pastPaperTarget, maxTarget));
   const loggedMinutes = state.studyLogs
     .filter((l) => l.paperId === paper.id)
     .reduce((acc, l) => acc + l.durationMinutes, 0);
 
+  const isChapterComplete = (ch: PaperDef['chapters'][number]) => {
+    const cp = effectiveChapters[ch.no] || {contents: false, interactive: false, selfTest: false};
+    const parts: ChapterPart[] = ch.availableParts?.length
+      ? ch.availableParts
+      : ['contents', 'interactive', 'selfTest'];
+    return parts.every((part) => Boolean(cp[part]));
+  };
+
   const visibleChapters = paper.chapters.filter((ch) => {
     if (chapterFilter === 'all') return true;
-    const cp = effectiveChapters[ch.no] || {contents: false, interactive: false, selfTest: false};
-    const isComplete = cp.contents && cp.interactive && cp.selfTest;
+    const isComplete = isChapterComplete(ch);
     return chapterFilter === 'done' ? isComplete : !isComplete;
   });
 
@@ -653,74 +728,197 @@ function PaperDetailSheet({
         open={true}
         onClose={onClose}
         title={paper.name}
-        subtitle={`${paper.level} Level · ${formatDurationCompact(loggedMinutes)} logged`}
+        subtitle={`${paper.level} Level`}
       >
         <div className="space-y-4">
-          {/* Progress Summary + Revision Rounds */}
+          {/* Streamlined Progress Summary (zero duplicate counts or bars) */}
           <div
-            className="rounded-[24px] p-4 space-y-3"
+            className="rounded-[24px] p-4 space-y-3.5"
             style={{backgroundColor: 'var(--m3-surface-container-high)'}}
           >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-3">
-                <M3RadialProgress
-                  value={breakdown.totalPct}
-                  size={54}
-                  strokeWidth={5.5}
-                  color={activeRound > 0 ? 'var(--m3-tertiary)' : 'var(--m3-primary)'}
-                  trackColor="var(--m3-surface-container-lowest)"
-                >
-                  <span className="text-[12px] font-extrabold tabular-nums-expressive">
-                    {Math.round(breakdown.totalPct)}%
-                  </span>
-                </M3RadialProgress>
-                <div>
-                  <span
-                    className="text-[11px] font-medium block"
-                    style={{color: 'var(--m3-on-surface-variant)'}}
-                  >
-                    {activeRound === 0 ? 'Base preparation' : `Revision round ${activeRound}`}
-                  </span>
-                  <div className="text-[14px] font-bold">
-                    {paper.caseStudyOnly
-                      ? `${breakdown.pastPapersSolvedInWindow}/${breakdown.pastPaperTarget} cases`
-                      : `${breakdown.completedChapters}/${breakdown.totalChapters} chapters complete`}
-                  </div>
-                </div>
+            <div className="flex items-center gap-3.5">
+              <M3RadialProgress
+                value={breakdown.totalPct}
+                size={64}
+                strokeWidth={6}
+                color={activeRound > 0 ? 'var(--m3-tertiary)' : 'var(--m3-primary)'}
+                trackColor="var(--m3-surface-container-lowest)"
+              >
+                <span className="text-[13.5px] font-extrabold font-display tabular-nums-expressive">
+                  {Math.round(breakdown.totalPct)}%
+                </span>
+              </M3RadialProgress>
+
+              <div className="min-w-0 flex-1 space-y-2.5">
+                {!paper.caseStudyOnly ? (
+                  <>
+                    {(() => {
+                      const chScore = Math.round(
+                        breakdown.contentsPct * 0.2 +
+                          breakdown.interactivePct * 0.2 +
+                          breakdown.selfTestPct * 0.3
+                      );
+                      const ppScore = Math.round(breakdown.pastPaperPct * 0.3);
+                      const chBarPct = (chScore / 70) * 100;
+                      const ppBarPct = (ppScore / 30) * 100;
+                      const accent = activeRound > 0 ? 'var(--m3-tertiary)' : 'var(--m3-primary)';
+                      return (
+                        <>
+                          <div className="space-y-1">
+                            <div className="flex items-baseline justify-between gap-2 text-[11.5px] leading-none">
+                              <span className="font-semibold truncate">
+                                Chapters ·{' '}
+                                <span
+                                  className="tabular-nums-expressive"
+                                  style={{color: 'var(--m3-on-surface-variant)'}}
+                                >
+                                  {breakdown.completedChapters}/{breakdown.totalChapters}
+                                </span>
+                              </span>
+                              <span
+                                className="font-extrabold tabular-nums-expressive shrink-0"
+                                style={{color: accent}}
+                              >
+                                {chScore}/70
+                              </span>
+                            </div>
+                            <div
+                              className="h-1.5 w-full rounded-full overflow-hidden"
+                              style={{backgroundColor: 'var(--m3-surface-container-lowest)'}}
+                            >
+                              <div
+                                className="h-full rounded-full transition-[width] duration-500 ease-out"
+                                style={{
+                                  width: chBarPct > 0 ? `${Math.max(4, chBarPct)}%` : '0%',
+                                  backgroundColor: accent,
+                                }}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="space-y-1">
+                            <div className="flex items-baseline justify-between gap-2 text-[11.5px] leading-none">
+                              <span className="font-semibold truncate">
+                                Past papers ·{' '}
+                                <span
+                                  className="tabular-nums-expressive"
+                                  style={{color: 'var(--m3-on-surface-variant)'}}
+                                >
+                                  {breakdown.pastPapersSolvedInWindow}/{breakdown.pastPaperTarget}
+                                </span>
+                              </span>
+                              <span
+                                className="font-extrabold tabular-nums-expressive shrink-0"
+                                style={{color: accent}}
+                              >
+                                {ppScore}/30
+                              </span>
+                            </div>
+                            <div
+                              className="h-1.5 w-full rounded-full overflow-hidden"
+                              style={{backgroundColor: 'var(--m3-surface-container-lowest)'}}
+                            >
+                              <div
+                                className="h-full rounded-full transition-[width] duration-500 ease-out"
+                                style={{
+                                  width: ppBarPct > 0 ? `${Math.max(4, ppBarPct)}%` : '0%',
+                                  backgroundColor: accent,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        </>
+                      );
+                    })()}
+                  </>
+                ) : (
+                  <>
+                    <div className="space-y-1">
+                      <div className="flex items-baseline justify-between gap-2 text-[11.5px] leading-none">
+                        <span className="font-semibold truncate">
+                          Past cases ·{' '}
+                          <span
+                            className="tabular-nums-expressive"
+                            style={{color: 'var(--m3-on-surface-variant)'}}
+                          >
+                            {breakdown.pastPapersSolvedInWindow}/{breakdown.pastPaperTarget}
+                          </span>
+                        </span>
+                        <span
+                          className="font-extrabold tabular-nums-expressive shrink-0"
+                          style={{color: 'var(--m3-primary)'}}
+                        >
+                          {Math.round(breakdown.pastPaperPct)}%
+                        </span>
+                      </div>
+                      <div
+                        className="h-1.5 w-full rounded-full overflow-hidden"
+                        style={{backgroundColor: 'var(--m3-surface-container-lowest)'}}
+                      >
+                        <div
+                          className="h-full rounded-full transition-[width] duration-500 ease-out"
+                          style={{
+                            width:
+                              breakdown.pastPaperPct > 0
+                                ? `${Math.max(4, breakdown.pastPaperPct)}%`
+                                : '0%',
+                            backgroundColor: 'var(--m3-primary)',
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex items-baseline justify-between gap-2 text-[11.5px] leading-none">
+                        <span className="font-semibold truncate">Study hours</span>
+                        <span
+                          className="font-extrabold tabular-nums-expressive shrink-0"
+                          style={{color: 'var(--m3-primary)'}}
+                        >
+                          {formatDurationCompact(loggedMinutes)}
+                          {prep.targetHours > 0 ? ` / ${prep.targetHours}h` : ''}
+                        </span>
+                      </div>
+                      <div
+                        className="h-1.5 w-full rounded-full overflow-hidden"
+                        style={{backgroundColor: 'var(--m3-surface-container-lowest)'}}
+                      >
+                        <div
+                          className="h-full rounded-full transition-[width] duration-500 ease-out"
+                          style={{
+                            width:
+                              prep.targetHours > 0 && loggedMinutes > 0
+                                ? `${Math.min(100, Math.max(4, (loggedMinutes / 60 / prep.targetHours) * 100))}%`
+                                : '0%',
+                            backgroundColor: 'var(--m3-primary)',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 
-            <ExpressiveProgress
-              value={breakdown.totalPct}
-              height={9}
-              tone={activeRound > 0 ? 'tertiary' : 'primary'}
-            />
-
-            {/* User-configurable study hour target for any paper (no forced default) */}
+            {/* Single compact Study target row */}
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('tap', 8);
                 setTargetHoursOpen(true);
               }}
-              className="w-full rounded-[18px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left press-scale"
+              className="w-full rounded-[16px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left press-scale"
               style={{backgroundColor: 'var(--m3-surface-container-lowest)'}}
             >
               <div className="min-w-0">
-                <div
-                  className="text-[11px] font-medium"
-                  style={{color: 'var(--m3-on-surface-variant)'}}
-                >
-                  Study hour target
-                </div>
-                <div className="text-[13px] font-bold tabular-nums-expressive">
+                <div className="text-[12.5px] font-bold tabular-nums-expressive truncate">
                   {prep.targetHours > 0
-                    ? `${formatDurationCompact(loggedMinutes)} / ${prep.targetHours}h`
-                    : `${formatDurationCompact(loggedMinutes)} logged · No target set`}
+                    ? `${formatDurationCompact(loggedMinutes)} of ${prep.targetHours}h target`
+                    : `${formatDurationCompact(loggedMinutes)} studied · No target`}
                 </div>
               </div>
               <span
-                className="h-8 px-3 rounded-full text-[11.5px] font-semibold inline-flex items-center gap-1 shrink-0"
+                className="h-7 px-3 rounded-full text-[11px] font-bold inline-flex items-center gap-1 shrink-0"
                 style={{
                   backgroundColor: 'var(--m3-primary-container)',
                   color: 'var(--m3-on-primary-container)',
@@ -865,7 +1063,7 @@ function PaperDetailSheet({
                     interactive: false,
                     selfTest: false,
                   };
-                  const isComplete = cp.contents && cp.interactive && cp.selfTest;
+                  const isComplete = isChapterComplete(ch);
                   return (
                     <div
                       key={ch.no}
@@ -997,10 +1195,20 @@ function PaperDetailSheet({
               </div>
 
               <div className="space-y-1.5">
-                {state.pastPaperSessions.map((sess) => {
+                {archiveItems.map((item) => {
+                  const sess = item.label;
                   const inWindow = activeWindow.includes(sess);
                   const solved = effectivePast.includes(sess);
-                  const isBuiltIn = INITIAL_PAST_PAPER_SESSIONS.includes(sess);
+                  const isCustom = item.source === 'custom';
+                  const sourceSuffix =
+                    item.source === 'sitting'
+                      ? ' · From sitting'
+                      : isCustom
+                      ? ' · Custom'
+                      : '';
+                  const statusLabel = inWindow
+                    ? 'In active target window'
+                    : 'Older than target window';
                   return (
                     <div
                       key={sess}
@@ -1035,12 +1243,12 @@ function PaperDetailSheet({
                             className="text-[10.5px]"
                             style={{color: 'var(--m3-on-surface-variant)'}}
                           >
-                            {inWindow ? 'In active target window' : 'Older than target window'}
-                            {!isBuiltIn ? ' · Custom' : ''}
+                            {statusLabel}
+                            {sourceSuffix}
                           </div>
                         </div>
                       </button>
-                      {!isBuiltIn && (
+                      {isCustom && (
                         <button
                           type="button"
                           onClick={() => setPastSessionToDelete(sess)}
@@ -1054,6 +1262,59 @@ function PaperDetailSheet({
                     </div>
                   );
                 })}
+
+                {upcomingSittings.length > 0 && (
+                  <div className="pt-2 space-y-1.5">
+                    <div
+                      className="text-[10.5px] font-bold px-1 uppercase tracking-wide"
+                      style={{color: 'var(--m3-on-surface-variant)'}}
+                    >
+                      Upcoming sittings · Excluded until exam day
+                    </div>
+                    {upcomingSittings.map((sitting) => {
+                      const sess = sitting.name;
+                      const solved = effectivePast.includes(sess);
+                      return (
+                        <div
+                          key={sitting.id}
+                          className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-[18px] opacity-65"
+                          style={{
+                            backgroundColor: solved
+                              ? 'var(--m3-primary-container)'
+                              : 'var(--m3-surface-container-lowest)',
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onTogglePastPaper(paper.id, sess, activeRound)}
+                            className="flex-1 flex items-center gap-2.5 text-left min-w-0 press-scale"
+                          >
+                            <span
+                              className="w-5 h-5 rounded-full flex items-center justify-center shrink-0"
+                              style={{
+                                backgroundColor: solved
+                                  ? 'var(--m3-primary)'
+                                  : 'var(--m3-surface-container-highest)',
+                                color: solved ? 'var(--m3-on-primary)' : 'transparent',
+                              }}
+                            >
+                              <Check className="w-3 h-3 stroke-[2.6]" />
+                            </span>
+                            <div className="min-w-0">
+                              <div className="text-[13px] font-semibold truncate">{sess}</div>
+                              <div
+                                className="text-[10.5px]"
+                                style={{color: 'var(--m3-on-surface-variant)'}}
+                              >
+                                {solved ? 'Upcoming · Solved early' : 'Upcoming · Not counted yet'}
+                              </div>
+                            </div>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -1234,8 +1495,21 @@ function PaperDetailSheet({
           }
         }}
         icon={<Trash2 className="w-6 h-6" />}
-        title={`Delete ${pastSessionToDelete || 'session'}?`}
-        message="Only custom sessions you added can be deleted. Built-in ICAB past sessions stay protected."
+        title={`Delete ${pastSessionToDelete || 'label'}?`}
+        message={
+          pastDeleteCounts && pastDeleteCounts.total > 0
+            ? `Referenced by ${[
+                pastDeleteCounts.solvedPastPapers > 0
+                  ? `${pastDeleteCounts.solvedPastPapers} solved past ${pastDeleteCounts.solvedPastPapers === 1 ? 'paper' : 'papers'}`
+                  : null,
+                pastDeleteCounts.studyLogs > 0
+                  ? `${pastDeleteCounts.studyLogs} study ${pastDeleteCounts.studyLogs === 1 ? 'log' : 'logs'}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(' and ')}. Deleting clears those checklist tags while keeping logged study minutes intact.`
+            : 'Removes this custom label from your past paper archive. Built-in entries and exam sittings stay protected.'
+        }
         confirmLabel="Delete"
         cancelLabel="Keep"
         destructive

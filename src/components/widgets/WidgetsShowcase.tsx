@@ -9,6 +9,7 @@ import {
   formatDisplayDate,
   formatDurationCompact,
   formatShortDate,
+  getActiveUpcomingSession,
   getUpcomingSessionCountdown,
   todayISO,
 } from '../../utils/calculations';
@@ -47,7 +48,7 @@ export function WidgetsShowcase({
   const passedCount = ICAB_PAPERS.filter((p) => statuses[p.id]?.isPassed).length;
   const totalPapers = ICAB_PAPERS.length;
   const overallRatio = totalPapers > 0 ? passedCount / totalPapers : 0;
-  const upcoming = state.sessions.find((s) => s.isUpcoming);
+  const upcoming = getActiveUpcomingSession(state.sessions, now);
   const countdown = upcoming ? getUpcomingSessionCountdown(upcoming.startDate, now) : null;
 
   const shameCount = state.sessions.reduce(
@@ -231,12 +232,12 @@ export function WidgetsShowcase({
           onClick={() => onNavigatePhone('sessions')}
           className="sm:col-span-2 text-left rounded-[24px] px-4 py-3 flex items-center justify-between gap-3 transition-all hover:scale-[1.006] press-scale shadow-sm"
           style={{
-            backgroundColor: 'var(--m3-tertiary-container)',
-            color: 'var(--m3-on-tertiary-container)',
+            backgroundColor: 'var(--m3-primary-container)',
+            color: 'var(--m3-on-primary-container)',
           }}
         >
           <div className="min-w-0 flex-1">
-            <div className="text-[10.5px] font-bold opacity-75">
+            <div className="text-[10.5px] font-bold opacity-80">
               {countdown?.isPast ? 'Latest exam session' : 'Next exam session'}
             </div>
             <div className="text-[16.5px] font-extrabold font-display tracking-tight truncate leading-tight">
@@ -253,7 +254,9 @@ export function WidgetsShowcase({
 
           <div
             className="min-w-[74px] px-3 py-1.5 rounded-[18px] text-center shrink-0 tabular-nums-expressive"
-            style={{backgroundColor: 'rgba(255,255,255,0.28)'}}
+            style={{
+              backgroundColor: 'color-mix(in srgb, var(--m3-primary) 15%, transparent)',
+            }}
           >
             <div className="text-[24px] font-extrabold font-display leading-none">
               {!upcoming

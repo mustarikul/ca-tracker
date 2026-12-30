@@ -4,14 +4,41 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.os.Bundle
+import android.util.Log
 import android.widget.RemoteViews
+import java.time.LocalDate
+import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 import org.json.JSONArray
 
 class StudyRhythmWidgetProvider : AppWidgetProvider() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        WidgetHelper.handleLiveUpdateBroadcast(context, intent, Companion::refreshAll)
+    }
+
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        refreshAll(context)
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        updateWidget(context, appWidgetManager, appWidgetId)
+    }
 
     override fun onUpdate(
         context: Context,
@@ -24,13 +51,19 @@ class StudyRhythmWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
+        private const val TAG = "StudyRhythmWidget"
+
         fun refreshAll(context: Context) {
-            val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(
-                ComponentName(context, StudyRhythmWidgetProvider::class.java)
-            )
-            for (id in ids) {
-                updateWidget(context, manager, id)
+            try {
+                val manager = AppWidgetManager.getInstance(context)
+                val ids = manager.getAppWidgetIds(
+                    ComponentName(context, StudyRhythmWidgetProvider::class.java)
+                )
+                for (id in ids) {
+                    updateWidget(context, manager, id)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "refreshAll failed", e)
             }
         }
 
@@ -45,39 +78,78 @@ class StudyRhythmWidgetProvider : AppWidgetProvider() {
             manager: AppWidgetManager,
             widgetId: Int
         ) {
-            val prefs = context.getSharedPreferences(WidgetHelper.PREFS_NAME, Context.MODE_PRIVATE)
-            val todayMins = prefs.getInt("rhythm_todayMins", 0).coerceAtLeast(0)
-            val weekMins = prefs.getInt("rhythm_weekMins", 0).coerceAtLeast(0)
-            val streak = prefs.getInt("rhythm_streak", 0).coerceAtLeast(0)
-            val activeDays = prefs.getInt("rhythm_activeDays", 0).coerceIn(0, 7)
-            val daysJson = prefs.getString("rhythm_daysJson", "[]") ?: "[]"
+            try {
+                val prefs = context.getSharedPreferences(WidgetHelper.PREFS_NAME, Context.MODE_PRIVATE)
+                val palette = WidgetHelper.resolvePalette(context)
 
-            val points = parseDayPoints(daysJson)
+                val savedTodayDate = WidgetHelper.parseLocalDate(prefs.getString("rhythm_todayIso", ""))
+                var todayMins = prefs.getInt("rhythm_todayMins", 0).coerceAtLeast(0)
+                var streak = prefs.getInt("rhythm_streak", 0).coerceAtLeast(0)
+                val daysJson = prefs.getString("rhythm_daysJson", "[]") ?: "[]"
 
-            val views = RemoteViews(context.packageName, R.layout.widget_study_rhythm)
-            views.setTextViewText(
-                R.id.rhythm_today_value,
-                "${WidgetHelper.formatDuration(todayMins)} today"
-            )
-            views.setTextViewText(R.id.rhythm_streak_pill, "${streak}d streak")
-            views.setTextViewText(
-                R.id.rhythm_week_total,
-                "7d total: ${WidgetHelper.formatDuration(weekMins)}"
-            )
-            views.setTextViewText(R.id.rhythm_active_days, "$activeDays/7 active days")
-            views.setImageViewBitmap(
-                R.id.rhythm_chart_img,
-                renderCapsuleChartBitmap(context, points)
-            )
+                var points = parseDayPoints(daysJson)
 
-            val pendingIntent = WidgetHelper.buildLaunchPendingIntent(
-                context = context,
-                requestCode = 103,
-                tab = "study"
-            )
-            views.setOnClickPendingIntent(android.R.id.background, pendingIntent)
+                // Handle midnight / day rollover offline so "today" stays accurate even if app is closed
+                if (savedTodayDate != null) {
+                    val shift = ChronoUnit.DAYS.between(savedTodayDate, LocalDate.now()).toInt()
+                    if (shift > 0) {
+                        val today = LocalDate.now()
+                        val shifted = MutableList(7) { idx ->
+                            val dayDate = today.minusDays((6 - idx).toLong())
+                            val lbl = dayDate.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.US).take(1)
+                            val oldIdx = idx + shift
+                            val mins = if (oldIdx in points.indices) points[oldIdx].mins else 0
+                            DayPoint(label = lbl, mins = mins, isToday = idx == 6)
+                        }
+                        points = shifted
+                        todayMins = 0
+                        if (shift > 1) {
+                            streak = 0
+                        } else if ((points.getOrNull(5)?.mins ?: 0) == 0) {
+                            streak = 0
+                        }
+                    }
+                }
 
-            manager.updateAppWidget(widgetId, views)
+                val weekMins = points.sumOf { it.mins }
+                val activeDays = points.count { it.mins > 0 }
+
+                val views = RemoteViews(context.packageName, R.layout.widget_study_rhythm)
+                WidgetHelper.applyBgTint(views, android.R.id.background, palette.bgSurface)
+                WidgetHelper.applyBgTint(views, R.id.rhythm_streak_pill, palette.bgSecondary)
+
+                views.setTextColor(R.id.rhythm_eyebrow, palette.onSurfaceMuted)
+                views.setTextColor(R.id.rhythm_today_value, palette.onSurface)
+                views.setTextColor(R.id.rhythm_streak_pill, palette.onSecondary)
+                views.setTextColor(R.id.rhythm_week_total, palette.onSurface)
+                views.setTextColor(R.id.rhythm_active_days, palette.onSurfaceMuted)
+
+                views.setTextViewText(
+                    R.id.rhythm_today_value,
+                    "${WidgetHelper.formatDuration(todayMins)} today"
+                )
+                views.setTextViewText(R.id.rhythm_streak_pill, "${streak}d streak")
+                views.setTextViewText(
+                    R.id.rhythm_week_total,
+                    "7d total: ${WidgetHelper.formatDuration(weekMins)}"
+                )
+                views.setTextViewText(R.id.rhythm_active_days, "$activeDays/7 active days")
+                views.setImageViewBitmap(
+                    R.id.rhythm_chart_img,
+                    renderCapsuleChartBitmap(palette, points)
+                )
+
+                val pendingIntent = WidgetHelper.buildLaunchPendingIntent(
+                    context = context,
+                    requestCode = 103,
+                    tab = "study"
+                )
+                views.setOnClickPendingIntent(android.R.id.background, pendingIntent)
+
+                manager.updateAppWidget(widgetId, views)
+            } catch (e: Exception) {
+                Log.e(TAG, "updateWidget failed for id=$widgetId", e)
+            }
         }
 
         private fun parseDayPoints(raw: String): List<DayPoint> {
@@ -101,12 +173,16 @@ class StudyRhythmWidgetProvider : AppWidgetProvider() {
         }
 
         private fun defaultDayPoints(): List<DayPoint> {
-            val labels = listOf("M", "T", "W", "T", "F", "S", "S")
-            return labels.mapIndexed { idx, lbl -> DayPoint(lbl, 0, idx == 6) }
+            val today = LocalDate.now()
+            return (0..6).map { idx ->
+                val dayDate = today.minusDays((6 - idx).toLong())
+                val lbl = dayDate.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.US).take(1)
+                DayPoint(lbl, 0, idx == 6)
+            }
         }
 
         private fun renderCapsuleChartBitmap(
-            context: Context,
+            palette: WidgetHelper.WidgetPalette,
             points: List<DayPoint>
         ): Bitmap {
             val width = 640
@@ -114,10 +190,10 @@ class StudyRhythmWidgetProvider : AppWidgetProvider() {
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
 
-            val trackColor = WidgetHelper.color(context, R.color.widget_track)
-            val accentColor = WidgetHelper.color(context, R.color.widget_accent)
-            val mutedBarColor = WidgetHelper.color(context, R.color.widget_on_surface_muted)
-            val mutedTextColor = WidgetHelper.color(context, R.color.widget_on_surface_muted)
+            val trackColor = palette.track
+            val accentColor = palette.accent
+            val mutedBarColor = palette.onSurfaceMuted
+            val mutedTextColor = palette.onSurfaceMuted
 
             val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
             val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -140,22 +216,19 @@ class StudyRhythmWidgetProvider : AppWidgetProvider() {
                 val right = cx + barWidth / 2f
                 val radius = barWidth / 2f
 
-                // Background capsule track
                 barPaint.color = trackColor
-                barPaint.alpha = 90
+                barPaint.alpha = if (palette.isDark) 130 else 115
                 canvas.drawRoundRect(RectF(left, topPad, right, barBottom), radius, radius, barPaint)
 
-                // Active fill capsule
                 if (day.mins > 0) {
                     val ratio = (day.mins.toFloat() / maxMins.toFloat()).coerceIn(0f, 1f)
                     val filledH = (maxBarHeight * ratio).coerceAtLeast(barWidth * 0.72f)
                     val top = (barBottom - filledH).coerceAtLeast(topPad)
                     barPaint.color = if (day.isToday) accentColor else mutedBarColor
-                    barPaint.alpha = if (day.isToday) 255 else 150
+                    barPaint.alpha = if (day.isToday) 255 else 155
                     canvas.drawRoundRect(RectF(left, top, right, barBottom), radius, radius, barPaint)
                 }
 
-                // Day label
                 textPaint.color = if (day.isToday) accentColor else mutedTextColor
                 canvas.drawText(day.label, cx, height - 8f, textPaint)
             }

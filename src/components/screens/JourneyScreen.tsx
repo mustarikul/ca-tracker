@@ -17,6 +17,7 @@ import {ICAB_PAPERS, PAPER_BY_ID} from '../../data/icabCurriculum';
 import {triggerHaptic} from '../../utils/haptics';
 import {AppTab, PaperLevel, TrackerState} from '../../types/icab';
 import {
+  canBeActiveUpcomingSession,
   comparePapersByLevelAndOrder,
   computeArticleshipSummary,
   computePaperProgress,
@@ -24,6 +25,9 @@ import {
   formatDisplayDate,
   formatDurationCompact,
   formatShortDate,
+  getActiveUpcomingSession,
+  getPastPaperEligibleSessions,
+  getSuggestedUpcomingSessions,
   getUpcomingSessionCountdown,
   hasSessionEnded,
   todayISO,
@@ -50,6 +54,7 @@ interface JourneyScreenProps {
     patch: {name?: string; startDate?: string; endDate?: string; isUpcoming?: boolean}
   ) => void;
   onCreateUpcomingSession: (name: string, startDate: string) => void;
+  onSetActiveUpcoming: (sessionId: string) => boolean;
   onOpenSessionsResults: () => void;
 }
 
@@ -63,6 +68,7 @@ export function JourneyScreen({
   onUpdateSessionDate,
   onUpdateSession,
   onCreateUpcomingSession,
+  onSetActiveUpcoming,
   onOpenSessionsResults,
 }: JourneyScreenProps) {
   const [now, setNow] = useState(() => new Date());
@@ -79,6 +85,7 @@ export function JourneyScreen({
   const [creatingUpcomingOpen, setCreatingUpcomingOpen] = useState(false);
   const [newUpcomingName, setNewUpcomingName] = useState('');
   const [newUpcomingDate, setNewUpcomingDate] = useState('');
+  const [quickDateError, setQuickDateError] = useState<string | null>(null);
   const [profileSheetOpen, setProfileSheetOpen] = useState(false);
   const [regCopied, setRegCopied] = useState(false);
 
@@ -107,13 +114,26 @@ export function JourneyScreen({
 
   const artSummary = computeArticleshipSummary(state.articleship, now);
   const upcomingSession = useMemo(
-    () => state.sessions.find((s) => s.isUpcoming),
-    [state.sessions]
+    () => getActiveUpcomingSession(state.sessions, now),
+    [state.sessions, now]
+  );
+  const existingFutureSessions = useMemo(
+    () => state.sessions.filter((s) => canBeActiveUpcomingSession(s, now)),
+    [state.sessions, now]
+  );
+  const suggestedUpcoming = useMemo(
+    () =>
+      getSuggestedUpcomingSessions(
+        now,
+        state.sessions.map((s) => s.name),
+        4
+      ),
+    [state.sessions, now]
   );
   const countdown = upcomingSession
     ? getUpcomingSessionCountdown(upcomingSession.startDate, now)
     : null;
-  const upcomingEnded = upcomingSession ? hasSessionEnded({startDate: upcomingSession.startDate}, now) : false;
+  const upcomingEnded = upcomingSession ? hasSessionEnded(upcomingSession, now) : false;
 
   const sortedUpcomingEntries = useMemo(
     () =>
@@ -542,28 +562,24 @@ export function JourneyScreen({
         </div>
       </section>
 
-      {/* Distinctive Next Exam Session Expressive Hero (Warm Tertiary Accent) */}
+      {/* Next Exam Session Hero — matches Sessions active card (dynamic primary-container) */}
       {upcomingSession && countdown && (
         <section
           className="rounded-[32px] p-5 space-y-4 relative overflow-hidden shadow-sm"
           style={{
-            backgroundColor: 'var(--m3-tertiary-container)',
-            color: 'var(--m3-on-tertiary-container)',
-            boxShadow: 'inset 0 0 0 1.5px color-mix(in srgb, var(--m3-tertiary) 26%, transparent)',
+            backgroundColor: 'var(--m3-primary-container)',
+            color: 'var(--m3-on-primary-container)',
           }}
         >
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold mb-1.5"
-                style={{
-                  backgroundColor: 'var(--m3-tertiary)',
-                  color: 'var(--m3-on-tertiary)',
-                }}
+              <div
+                className="text-[11px] font-bold tracking-tight opacity-85 mb-0.5"
+                style={{color: 'var(--m3-on-primary-container)'}}
               >
-                <Calendar className="w-3 h-3" />
                 {upcomingEnded ? 'Session started' : 'Next exam session'}
               </div>
-              <h2 className="text-[23px] font-extrabold tracking-tight font-display leading-tight truncate">
+              <h2 className="text-[24px] font-extrabold tracking-tight font-display leading-tight truncate">
                 {upcomingSession.name}
               </h2>
             </div>
@@ -576,8 +592,9 @@ export function JourneyScreen({
                 }}
                 className="h-8 px-3 rounded-full text-[11px] font-bold flex items-center gap-1.5 press-scale shrink-0 tabular-nums-expressive"
                 style={{
-                  backgroundColor: 'rgba(255,255,255,0.42)',
-                  color: 'var(--m3-on-tertiary-container)',
+                  backgroundColor:
+                    'color-mix(in srgb, var(--m3-surface-container-lowest) 62%, var(--m3-primary-container))',
+                  color: 'var(--m3-on-surface)',
                 }}
                 aria-label="Edit session start date"
               >
@@ -594,8 +611,9 @@ export function JourneyScreen({
                 }}
                 className="w-8 h-8 rounded-full flex items-center justify-center press-scale shrink-0"
                 style={{
-                  backgroundColor: 'rgba(255,255,255,0.42)',
-                  color: 'var(--m3-on-tertiary-container)',
+                  backgroundColor:
+                    'color-mix(in srgb, var(--m3-surface-container-lowest) 62%, var(--m3-primary-container))',
+                  color: 'var(--m3-on-surface)',
                 }}
                 aria-label="Edit upcoming session"
               >
@@ -605,27 +623,49 @@ export function JourneyScreen({
           </div>
 
           {!upcomingEnded ? (
-            <div className="flex items-end justify-between gap-3">
-              <div className="flex items-baseline gap-2.5 tabular-nums-expressive">
-                <span className="text-[52px] font-extrabold leading-none tracking-tight font-display">
-                  {countdown.days}
-                </span>
-                <span className="text-[14px] font-bold opacity-80">
-                  {countdown.days === 1 ? 'day left' : 'days left'}
-                </span>
-              </div>
-              <div
-                className="rounded-[20px] px-3.5 py-2 flex items-baseline gap-2 tabular-nums-expressive"
-                style={{backgroundColor: 'rgba(255,255,255,0.38)'}}
-              >
-                <span className="text-[17px] font-extrabold font-display leading-none">
-                  {countdown.hours}h
-                </span>
-                <span className="text-[17px] font-extrabold font-display leading-none">
-                  {countdown.minutes}m
+            countdown.isToday ? (
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-baseline gap-2.5">
+                  <span className="text-[36px] font-extrabold leading-none tracking-tight font-display">
+                    Exam day
+                  </span>
+                </div>
+                <span
+                  className="rounded-full px-3.5 py-1.5 text-[12px] font-bold"
+                  style={{
+                    backgroundColor: 'var(--m3-primary)',
+                    color: 'var(--m3-on-primary)',
+                  }}
+                >
+                  Today
                 </span>
               </div>
-            </div>
+            ) : (
+              <div className="flex items-end justify-between gap-3">
+                <div className="flex items-baseline gap-2.5 tabular-nums-expressive">
+                  <span className="text-[52px] font-extrabold leading-none tracking-tight font-display">
+                    {countdown.days}
+                  </span>
+                  <span className="text-[14px] font-bold opacity-85">
+                    {countdown.days === 1 ? 'day left' : 'days left'}
+                  </span>
+                </div>
+                <div
+                  className="rounded-[20px] px-3.5 py-2 flex items-baseline gap-1.5 tabular-nums-expressive"
+                  style={{
+                    backgroundColor:
+                      'color-mix(in srgb, var(--m3-primary) 14%, transparent)',
+                  }}
+                >
+                  <span className="text-[16px] font-extrabold font-display leading-none">
+                    {countdown.hours}h
+                  </span>
+                  <span className="text-[16px] font-extrabold font-display leading-none">
+                    {countdown.minutes}m
+                  </span>
+                </div>
+              </div>
+            )
           ) : (
             <button
               type="button"
@@ -635,8 +675,8 @@ export function JourneyScreen({
               }}
               className="w-full h-12 rounded-full text-[13.5px] font-bold flex items-center justify-center gap-2 press-scale shadow-sm"
               style={{
-                backgroundColor: 'var(--m3-tertiary)',
-                color: 'var(--m3-on-tertiary)',
+                backgroundColor: 'var(--m3-primary)',
+                color: 'var(--m3-on-primary)',
               }}
             >
               <CheckCircle2 className="w-4 h-4" />
@@ -644,16 +684,16 @@ export function JourneyScreen({
             </button>
           )}
 
-          <div className="space-y-2.5 pt-0.5 border-t border-current/12">
+          <div className="space-y-2.5 pt-1 border-t border-current/12">
             <div className="flex items-center justify-between text-[12px] px-0.5 pt-2">
-              <span className="font-bold opacity-80">
+              <span className="font-bold opacity-85">
                 Target papers ({sortedUpcomingEntries.length})
               </span>
               <button
                 type="button"
                 onClick={() => onNavigate('sessions')}
                 className="font-extrabold underline-offset-2 hover:underline"
-                style={{color: 'var(--m3-on-tertiary-container)'}}
+                style={{color: 'var(--m3-on-primary-container)'}}
               >
                 Manage
               </button>
@@ -664,8 +704,8 @@ export function JourneyScreen({
                 onClick={() => onNavigate('sessions')}
                 className="w-full rounded-[20px] p-3.5 text-left text-[12.5px] font-semibold press-scale"
                 style={{
-                  backgroundColor: 'rgba(255,255,255,0.34)',
-                  color: 'var(--m3-on-tertiary-container)',
+                  backgroundColor: 'var(--m3-surface-container-low)',
+                  color: 'var(--m3-on-surface)',
                 }}
               >
                 No target papers picked yet. Tap Manage to add papers.
@@ -685,10 +725,16 @@ export function JourneyScreen({
                       ? 'rounded-t-[10px] rounded-b-[22px]'
                       : 'rounded-[10px]';
                   const prep = state.paperPrep[p.id];
+                  const eligiblePastSessions = getPastPaperEligibleSessions(
+                    state.pastPaperSessions,
+                    state.sessions,
+                    now,
+                    prep.pastPapers
+                  );
                   const breakdown = computePaperProgress(
                     p,
                     prep,
-                    state.pastPaperSessions,
+                    eligiblePastSessions,
                     state.studyLogs,
                     0
                   );
@@ -700,7 +746,7 @@ export function JourneyScreen({
                     ? 'var(--m3-error)'
                     : breakdown.totalPct >= 100
                     ? 'var(--m3-success)'
-                    : 'var(--m3-tertiary)';
+                    : 'var(--m3-primary)';
                   const attempts = statuses[p.id]?.attempts || 0;
 
                   return (
@@ -713,8 +759,8 @@ export function JourneyScreen({
                       }}
                       className={`w-full text-left ${rowRadius} p-3 flex items-center gap-3 press-scale transition-all`}
                       style={{
-                        backgroundColor: 'rgba(255,255,255,0.38)',
-                        color: 'var(--m3-on-tertiary-container)',
+                        backgroundColor: 'var(--m3-surface-container-low)',
+                        color: 'var(--m3-on-surface)',
                       }}
                     >
                       <M3RadialProgress
@@ -722,7 +768,7 @@ export function JourneyScreen({
                         size={42}
                         strokeWidth={4.5}
                         color={ringColor}
-                        trackColor="rgba(0,0,0,0.12)"
+                        trackColor="var(--m3-surface-container-highest)"
                       >
                         <span className="text-[9.5px] font-extrabold tabular-nums-expressive">
                           {p.studyComingSoon ? '—' : `${Math.round(breakdown.totalPct)}%`}
@@ -733,7 +779,10 @@ export function JourneyScreen({
                         <div className="text-[13.5px] font-bold leading-snug break-words">
                           {p.name}
                         </div>
-                        <div className="text-[11px] font-semibold opacity-80 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums-expressive">
+                        <div
+                          className="text-[11px] font-medium flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums-expressive"
+                          style={{color: 'var(--m3-on-surface-variant)'}}
+                        >
                           <span>{p.level}</span>
                           <span aria-hidden="true">·</span>
                           <span>
@@ -755,7 +804,8 @@ export function JourneyScreen({
                       </div>
 
                       <ChevronRight
-                        className="w-4 h-4 opacity-60 shrink-0"
+                        className="w-4 h-4 opacity-55 shrink-0"
+                        style={{color: 'var(--m3-on-surface-variant)'}}
                         aria-hidden="true"
                       />
                     </button>
@@ -772,25 +822,23 @@ export function JourneyScreen({
         <section
           className="rounded-[32px] p-5 space-y-4 relative overflow-hidden animate-m3-attention"
           style={{
-            backgroundColor: 'var(--m3-tertiary-container)',
-            color: 'var(--m3-on-tertiary-container)',
-            boxShadow: 'inset 0 0 0 2px color-mix(in srgb, var(--m3-tertiary) 45%, transparent)',
+            backgroundColor: 'var(--m3-primary-container)',
+            color: 'var(--m3-on-primary-container)',
+            boxShadow: 'inset 0 0 0 2px color-mix(in srgb, var(--m3-primary) 42%, transparent)',
           }}
         >
           <div className="flex items-start gap-3.5">
             <div
               className="w-12 h-12 rounded-[18px] flex items-center justify-center shrink-0 animate-m3-breathe"
               style={{
-                backgroundColor: 'var(--m3-tertiary)',
-                color: 'var(--m3-on-tertiary)',
+                backgroundColor: 'var(--m3-primary)',
+                color: 'var(--m3-on-primary)',
               }}
             >
               <Sparkles className="w-6 h-6" />
             </div>
             <div className="min-w-0 flex-1 space-y-1">
-              <div className="inline-flex items-center gap-1 text-[10.5px] font-extrabold uppercase tracking-wider opacity-85">
-                Action needed
-              </div>
+              <div className="text-[11px] font-bold opacity-80">Action needed</div>
               <h2 className="text-[19px] font-extrabold font-display leading-tight">
                 Select your next exam session
               </h2>
@@ -805,16 +853,17 @@ export function JourneyScreen({
               type="button"
               onClick={() => {
                 triggerHaptic('confirm', 12);
-                const nowYear = new Date().getFullYear();
-                const defaultIso = `${nowYear + (new Date().getMonth() >= 10 ? 1 : 0)}-11-01`;
-                setNewUpcomingName('');
-                setNewUpcomingDate(defaultIso);
+                const firstSuggestion = suggestedUpcoming[0];
+                const fallbackYear = now.getFullYear() + (now.getMonth() >= 10 ? 1 : 0);
+                setNewUpcomingName(firstSuggestion?.name || '');
+                setNewUpcomingDate(firstSuggestion?.startDate || `${fallbackYear}-05-01`);
+                setQuickDateError(null);
                 setCreatingUpcomingOpen(true);
               }}
               className="flex-1 h-12 rounded-full text-[13.5px] font-bold flex items-center justify-center gap-2 press-scale shadow-sm"
               style={{
-                backgroundColor: 'var(--m3-tertiary)',
-                color: 'var(--m3-on-tertiary)',
+                backgroundColor: 'var(--m3-primary)',
+                color: 'var(--m3-on-primary)',
               }}
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
@@ -828,8 +877,8 @@ export function JourneyScreen({
               }}
               className="h-12 px-4 rounded-full text-[12.5px] font-bold press-scale shrink-0"
               style={{
-                backgroundColor: 'rgba(255,255,255,0.4)',
-                color: 'var(--m3-on-tertiary-container)',
+                backgroundColor: 'var(--m3-surface-container-low)',
+                color: 'var(--m3-on-surface)',
               }}
             >
               Sessions
@@ -838,135 +887,275 @@ export function JourneyScreen({
         </section>
       )}
 
-      {/* Harmonious Material 3 Expressive Study Hours Card */}
-      <section
-        className="rounded-[32px] p-5 space-y-4"
-        style={{
-          backgroundColor: 'var(--m3-surface-container-low)',
-          color: 'var(--m3-on-surface)',
-        }}
-      >
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p
-              className="text-[11.5px] font-semibold"
-              style={{color: 'var(--m3-on-surface-variant)'}}
-            >
-              Study hours · {upcomingSession?.name || 'Upcoming sitting'}
-            </p>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span
-                className="text-[40px] font-extrabold leading-none tracking-tight tabular-nums-expressive font-display"
-                style={{color: 'var(--m3-primary)'}}
-              >
-                {formatDurationCompact(totalTargetStudyMinutes)}
-              </span>
-              <span
-                className="text-[12.5px] font-semibold tabular-nums-expressive"
-                style={{color: 'var(--m3-on-surface-variant)'}}
-              >
-                {totalTargetGoalHours > 0 ? `/ ${totalTargetGoalHours}h goal` : 'logged'}
-              </span>
-            </div>
-          </div>
+      {/* Expressive Study Hours Hub */}
+      {(() => {
+        const todayStr = todayISO();
+        const todayMins = state.studyLogs
+          .filter((l) => l.date === todayStr)
+          .reduce((sum, l) => sum + l.durationMinutes, 0);
+        const sevenDaysAgo = new Date();
+        sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
+        const weekCutoff = `${sevenDaysAgo.getFullYear()}-${String(sevenDaysAgo.getMonth() + 1).padStart(2, '0')}-${String(sevenDaysAgo.getDate()).padStart(2, '0')}`;
+        const weekMins = state.studyLogs
+          .filter((l) => l.date >= weekCutoff)
+          .reduce((sum, l) => sum + l.durationMinutes, 0);
 
-          <M3RadialProgress
-            value={
-              totalTargetGoalHours > 0
-                ? totalGoalProgressPct
-                : totalTargetStudyMinutes > 0
-                ? 100
-                : 0
-            }
-            size={54}
-            strokeWidth={5.5}
-            color="var(--m3-primary)"
-            trackColor="var(--m3-surface-container-highest)"
-          >
-            {totalTargetGoalHours > 0 ? (
-              <span className="text-[11px] font-extrabold tabular-nums-expressive">
-                {Math.round(totalGoalProgressPct)}%
-              </span>
-            ) : (
-              <Clock className="w-5 h-5" style={{color: 'var(--m3-primary)'}} />
-            )}
-          </M3RadialProgress>
-        </div>
+        const paperTones = [
+          {bg: 'var(--m3-primary)', soft: 'var(--m3-primary-container)', fg: 'var(--m3-on-primary-container)'},
+          {bg: 'var(--m3-secondary)', soft: 'var(--m3-secondary-container)', fg: 'var(--m3-on-secondary-container)'},
+          {bg: 'var(--m3-tertiary)', soft: 'var(--m3-tertiary-container)', fg: 'var(--m3-on-tertiary-container)'},
+        ];
 
-        {sortedUpcomingEntries.length > 0 ? (
-          <div className="space-y-2">
-            {sortedUpcomingEntries.map((entry) => {
-              const p = PAPER_BY_ID[entry.paperId];
-              if (!p) return null;
-              const mins = state.studyLogs
-                .filter((l) => l.paperId === p.id && l.kind !== 'additional')
-                .reduce((sum, l) => sum + l.durationMinutes, 0);
-              const goalHours = state.paperPrep[p.id]?.targetHours || 0;
-              const pct =
-                goalHours > 0
-                  ? Math.min(100, (mins / 60 / goalHours) * 100)
-                  : totalTargetStudyMinutes > 0
-                  ? Math.min(100, (mins / totalTargetStudyMinutes) * 100)
-                  : 0;
-              const hitGoal = goalHours > 0 && mins / 60 >= goalHours;
+        const paperRows = sortedUpcomingEntries
+          .map((entry, idx) => {
+            const p = PAPER_BY_ID[entry.paperId];
+            if (!p) return null;
+            const mins = state.studyLogs
+              .filter((l) => l.paperId === p.id && l.kind !== 'additional')
+              .reduce((sum, l) => sum + l.durationMinutes, 0);
+            const goalHours = state.paperPrep[p.id]?.targetHours || 0;
+            const tone = paperTones[idx % paperTones.length];
+            const sharePct =
+              totalTargetStudyMinutes > 0 ? (mins / totalTargetStudyMinutes) * 100 : 0;
+            const goalPct =
+              goalHours > 0 ? Math.min(100, (mins / 60 / goalHours) * 100) : sharePct;
+            const hitGoal = goalHours > 0 && mins / 60 >= goalHours;
+            return {p, mins, goalHours, tone, sharePct, goalPct, hitGoal};
+          })
+          .filter(Boolean) as Array<{
+          p: NonNullable<(typeof PAPER_BY_ID)[string]>;
+          mins: number;
+          goalHours: number;
+          tone: {bg: string; soft: string; fg: string};
+          sharePct: number;
+          goalPct: number;
+          hitGoal: boolean;
+        }>;
 
-              return (
-                <button
-                  key={entry.paperId}
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('tap', 8);
-                    onOpenPaperChecklist(entry.paperId);
-                  }}
-                  className="w-full text-left rounded-[20px] px-3.5 py-3 flex items-center gap-3 press-scale transition-colors"
-                  style={{backgroundColor: 'var(--m3-surface-container-high)'}}
-                >
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-[12.5px]">
-                      <span className="font-bold truncate">{p.shortName}</span>
-                      <span
-                        className="font-bold tabular-nums-expressive shrink-0"
-                        style={{
-                          color: hitGoal
-                            ? 'var(--m3-success)'
-                            : mins > 0
-                            ? 'var(--m3-primary)'
-                            : 'var(--m3-on-surface-variant)',
-                        }}
-                      >
-                        {formatDurationCompact(mins)}
-                        {goalHours > 0 ? ` / ${goalHours}h` : ''}
-                      </span>
-                    </div>
-                    <div
-                      className="h-2 w-full rounded-full overflow-hidden"
-                      style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
-                    >
-                      <div
-                        className="h-full rounded-full transition-[width] duration-500 ease-out"
-                        style={{
-                          width: pct > 0 ? `${Math.max(4, pct)}%` : '0%',
-                          backgroundColor: hitGoal ? 'var(--m3-success)' : 'var(--m3-primary)',
-                        }}
-                      />
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <div
-            className="rounded-[20px] p-3.5 text-[12px] leading-snug"
+        const remainingGoalHours = Math.max(
+          0,
+          Math.round((totalTargetGoalHours - totalTargetStudyMinutes / 60) * 10) / 10
+        );
+
+        return (
+          <section
+            className="rounded-[32px] p-5 space-y-4"
             style={{
-              backgroundColor: 'var(--m3-surface-container-high)',
-              color: 'var(--m3-on-surface-variant)',
+              backgroundColor: 'var(--m3-surface-container-low)',
+              color: 'var(--m3-on-surface)',
             }}
           >
-            Add target papers to your upcoming session to track combined study hours here.
-          </div>
-        )}
-      </section>
+            {/* Header + quick Focus CTA */}
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p
+                  className="text-[11.5px] font-semibold"
+                  style={{color: 'var(--m3-on-surface-variant)'}}
+                >
+                  Study hours · {upcomingSession?.name || 'Upcoming sitting'}
+                </p>
+                <div className="flex items-baseline gap-2 mt-1">
+                  <span
+                    className="text-[40px] font-extrabold leading-none tracking-tight tabular-nums-expressive font-display"
+                    style={{color: 'var(--m3-primary)'}}
+                  >
+                    {formatDurationCompact(totalTargetStudyMinutes)}
+                  </span>
+                  <span
+                    className="text-[12.5px] font-semibold tabular-nums-expressive"
+                    style={{color: 'var(--m3-on-surface-variant)'}}
+                  >
+                    {totalTargetGoalHours > 0 ? `/ ${totalTargetGoalHours}h goal` : 'logged'}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('confirm', 10);
+                  onNavigate('study');
+                }}
+                className="h-10 px-3.5 rounded-full text-[12px] font-bold inline-flex items-center gap-1.5 shrink-0 press-scale shadow-xs"
+                style={{
+                  backgroundColor: 'var(--m3-primary)',
+                  color: 'var(--m3-on-primary)',
+                }}
+              >
+                <Clock className="w-3.5 h-3.5" />
+                Focus
+              </button>
+            </div>
+
+            {/* 3-Metric Tonal Strip */}
+            <div className="grid grid-cols-3 gap-2">
+              <div
+                className="rounded-[18px] px-3 py-2.5 text-center"
+                style={{backgroundColor: 'var(--m3-surface-container-high)'}}
+              >
+                <div className="text-[15px] font-extrabold font-display tabular-nums-expressive leading-tight">
+                  {formatDurationCompact(todayMins)}
+                </div>
+                <div
+                  className="text-[10.5px] font-medium mt-0.5"
+                  style={{color: 'var(--m3-on-surface-variant)'}}
+                >
+                  Today
+                </div>
+              </div>
+              <div
+                className="rounded-[18px] px-3 py-2.5 text-center"
+                style={{backgroundColor: 'var(--m3-surface-container-high)'}}
+              >
+                <div className="text-[15px] font-extrabold font-display tabular-nums-expressive leading-tight">
+                  {formatDurationCompact(weekMins)}
+                </div>
+                <div
+                  className="text-[10.5px] font-medium mt-0.5"
+                  style={{color: 'var(--m3-on-surface-variant)'}}
+                >
+                  Last 7d
+                </div>
+              </div>
+              <div
+                className="rounded-[18px] px-3 py-2.5 text-center"
+                style={{backgroundColor: 'var(--m3-surface-container-high)'}}
+              >
+                <div className="text-[15px] font-extrabold font-display tabular-nums-expressive leading-tight">
+                  {totalTargetGoalHours > 0
+                    ? `${Math.round(totalGoalProgressPct)}%`
+                    : `${paperRows.length}`}
+                </div>
+                <div
+                  className="text-[10.5px] font-medium mt-0.5"
+                  style={{color: 'var(--m3-on-surface-variant)'}}
+                >
+                  {totalTargetGoalHours > 0 ? `${remainingGoalHours}h left` : 'Targets'}
+                </div>
+              </div>
+            </div>
+
+            {/* Proportional Stacked Share Bar */}
+            {paperRows.length > 0 && (
+              <div className="space-y-1.5">
+                <div
+                  className="h-3 w-full rounded-full overflow-hidden flex gap-[2px] p-[2px]"
+                  style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+                >
+                  {totalTargetStudyMinutes > 0 ? (
+                    paperRows
+                      .filter((r) => r.mins > 0)
+                      .map((r) => (
+                        <div
+                          key={r.p.id}
+                          className="h-full rounded-full transition-[width] duration-500"
+                          style={{
+                            width: `${Math.max(4, r.sharePct)}%`,
+                            backgroundColor: r.hitGoal ? 'var(--m3-success)' : r.tone.bg,
+                          }}
+                          title={`${r.p.shortName}: ${formatDurationCompact(r.mins)}`}
+                        />
+                      ))
+                  ) : (
+                    <div
+                      className="h-full w-full rounded-full opacity-35"
+                      style={{
+                        background:
+                          'repeating-linear-gradient(90deg, var(--m3-outline-variant) 0px, var(--m3-outline-variant) 8px, transparent 8px, transparent 14px)',
+                      }}
+                    />
+                  )}
+                </div>
+                <div
+                  className="flex items-center justify-between text-[10.5px] font-medium px-0.5"
+                  style={{color: 'var(--m3-on-surface-variant)'}}
+                >
+                  <span>
+                    {totalTargetStudyMinutes > 0
+                      ? 'Study time share across target papers'
+                      : 'Log your first focus session to light up your split'}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Target Paper Breakdown Rows */}
+            {paperRows.length > 0 ? (
+              <div className="space-y-1.5">
+                {paperRows.map(({p, mins, goalHours, tone, goalPct, hitGoal}) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('tap', 8);
+                      onOpenPaperChecklist(p.id);
+                    }}
+                    className="w-full text-left rounded-[22px] p-3 flex items-center gap-3 press-scale transition-colors"
+                    style={{backgroundColor: 'var(--m3-surface-container-high)'}}
+                  >
+                    <div
+                      className="w-10 h-10 rounded-[14px] flex items-center justify-center shrink-0 text-[10.5px] font-extrabold font-display tracking-tight"
+                      style={{
+                        backgroundColor: hitGoal ? 'var(--m3-success-container)' : tone.soft,
+                        color: hitGoal ? 'var(--m3-on-success-container)' : tone.fg,
+                      }}
+                    >
+                      {p.code || p.shortName.slice(0, 3).toUpperCase()}
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-[12.5px]">
+                        <span className="font-bold truncate">{p.shortName}</span>
+                        <span
+                          className="font-bold tabular-nums-expressive shrink-0"
+                          style={{
+                            color: hitGoal
+                              ? 'var(--m3-success)'
+                              : mins > 0
+                              ? 'var(--m3-on-surface)'
+                              : 'var(--m3-on-surface-variant)',
+                          }}
+                        >
+                          {formatDurationCompact(mins)}
+                          {goalHours > 0 ? ` / ${goalHours}h` : ''}
+                        </span>
+                      </div>
+                      <div
+                        className="h-2 w-full rounded-full overflow-hidden"
+                        style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+                      >
+                        <div
+                          className="h-full rounded-full transition-[width] duration-500 ease-out"
+                          style={{
+                            width: goalPct > 0 ? `${Math.max(4, goalPct)}%` : '0%',
+                            backgroundColor: hitGoal ? 'var(--m3-success)' : tone.bg,
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    <ChevronRight
+                      className="w-4 h-4 opacity-45 shrink-0"
+                      style={{color: 'var(--m3-on-surface-variant)'}}
+                      aria-hidden="true"
+                    />
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div
+                className="rounded-[20px] p-3.5 text-[12px] leading-snug"
+                style={{
+                  backgroundColor: 'var(--m3-surface-container-high)',
+                  color: 'var(--m3-on-surface-variant)',
+                }}
+              >
+                Add target papers to your upcoming session to track combined study hours here.
+              </div>
+            )}
+          </section>
+        );
+      })()}
 
       {/* 7-day study rhythm & streak card */}
       <StudyRhythmCard logs={state.studyLogs} compact />
@@ -1114,9 +1303,17 @@ export function JourneyScreen({
         onConfirm={(iso) => {
           if (editingUpcomingOpen) {
             setUpcomingStartDraft(iso);
-          } else if (upcomingSession) {
-            onUpdateSessionDate(upcomingSession.id, iso);
+            return;
           }
+          if (!upcomingSession) return;
+          if (!canBeActiveUpcomingSession({name: upcomingSession.name, startDate: iso}, now)) {
+            triggerHaptic('reject', [16, 24, 16]);
+            setUpcomingNameDraft(upcomingSession.name);
+            setUpcomingStartDraft(iso);
+            setEditingUpcomingOpen(true);
+            return;
+          }
+          onUpdateSessionDate(upcomingSession.id, iso);
         }}
       />
       <M3DatePickerSheet
@@ -1128,166 +1325,282 @@ export function JourneyScreen({
       />
 
       {/* Quick Create Upcoming Session Sheet from Journey Attention Prompt */}
-      <PhoneBottomSheet
-        open={creatingUpcomingOpen}
-        onClose={() => setCreatingUpcomingOpen(false)}
-        title="Set next exam session"
-        subtitle="Also adds this sitting to your universal session list"
-        footer={
+      {(() => {
+        const newDateInvalid =
+          Boolean(newUpcomingDate) &&
+          !canBeActiveUpcomingSession(
+            {name: newUpcomingName || 'Upcoming', startDate: newUpcomingDate},
+            now
+          );
+        const editDateInvalid =
+          Boolean(upcomingStartDraft) &&
+          !canBeActiveUpcomingSession(
+            {name: upcomingNameDraft || upcomingSession?.name || 'Upcoming', startDate: upcomingStartDraft},
+            now
+          );
+        return (
           <>
-            <button
-              type="button"
-              onClick={() => setCreatingUpcomingOpen(false)}
-              className="px-4 py-2 text-sm font-medium rounded-full"
-              style={{color: 'var(--m3-primary)'}}
+            <PhoneBottomSheet
+              open={creatingUpcomingOpen}
+              onClose={() => setCreatingUpcomingOpen(false)}
+              title="Set next exam session"
+              subtitle="Syncs across Journey, Sessions, and Home Widgets"
+              footer={
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setCreatingUpcomingOpen(false)}
+                    className="px-4 py-2 text-sm font-medium rounded-full"
+                    style={{color: 'var(--m3-primary)'}}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!newUpcomingName.trim() || !newUpcomingDate || newDateInvalid}
+                    onClick={() => {
+                      if (!newUpcomingName.trim() || !newUpcomingDate || newDateInvalid) {
+                        setQuickDateError('Pick today or a future date for your active upcoming sitting.');
+                        return;
+                      }
+                      triggerHaptic('confirm', 12);
+                      onCreateUpcomingSession(newUpcomingName.trim(), newUpcomingDate);
+                      setQuickDateError(null);
+                      setCreatingUpcomingOpen(false);
+                    }}
+                    className="px-5 py-2 text-sm font-bold rounded-full press-scale disabled:opacity-45"
+                    style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
+                  >
+                    Save session
+                  </button>
+                </>
+              }
             >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={!newUpcomingName.trim() || !newUpcomingDate}
-              onClick={() => {
-                if (!newUpcomingName.trim() || !newUpcomingDate) return;
-                triggerHaptic('confirm', 12);
-                onCreateUpcomingSession(newUpcomingName.trim(), newUpcomingDate);
-                setCreatingUpcomingOpen(false);
-              }}
-              className="px-5 py-2 text-sm font-bold rounded-full press-scale disabled:opacity-45"
-              style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
-            >
-              Save session
-            </button>
-          </>
-        }
-      >
-        <div className="space-y-3 py-1">
-          <div className="space-y-1">
-            <label
-              className="text-[11px] font-semibold px-1 block"
-              style={{color: 'var(--m3-on-surface-variant)'}}
-            >
-              Session name
-            </label>
-            <input
-              type="text"
-              value={newUpcomingName}
-              onChange={(e) => setNewUpcomingName(e.target.value)}
-              placeholder="e.g., May–Jun 2027"
-              className="w-full h-11 px-4 rounded-[18px] text-[13.5px] font-semibold outline-none"
-              style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
-            />
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('tap', 8);
-              setPickingDate('newSession');
-            }}
-            className="w-full text-left p-3.5 rounded-[20px] flex items-center justify-between press-scale"
-            style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
-          >
-            <div>
-              <span className="text-[10.5px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
-                Session start date
-              </span>
-              <span className="text-[13.5px] font-bold tabular-nums-expressive">
-                {newUpcomingDate ? formatDisplayDate(newUpcomingDate) : 'Pick start date'}
-              </span>
-            </div>
-            <Calendar className="w-4 h-4 opacity-70" />
-          </button>
-        </div>
-      </PhoneBottomSheet>
+              <div className="space-y-3 py-1">
+                {existingFutureSessions.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div
+                      className="text-[11px] font-semibold px-1"
+                      style={{color: 'var(--m3-on-surface-variant)'}}
+                    >
+                      Your future sessions
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {existingFutureSessions.map((s) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => {
+                            if (onSetActiveUpcoming(s.id)) {
+                              setCreatingUpcomingOpen(false);
+                            }
+                          }}
+                          className="h-9 px-3.5 rounded-full text-[12px] font-bold press-scale"
+                          style={{
+                            backgroundColor: 'var(--m3-secondary-container)',
+                            color: 'var(--m3-on-secondary-container)',
+                          }}
+                        >
+                          Use {s.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
-      {/* Always-Editable Active Upcoming Session Sheet (Start Date Only) */}
-      <PhoneBottomSheet
-        open={editingUpcomingOpen && Boolean(upcomingSession)}
-        onClose={() => setEditingUpcomingOpen(false)}
-        title="Edit upcoming session"
-        subtitle="Only a start date is required"
-        footer={
-          <>
-            <button
-              type="button"
-              onClick={() => setEditingUpcomingOpen(false)}
-              className="px-4 py-2 text-sm font-medium rounded-full"
-              style={{color: 'var(--m3-primary)'}}
+                {suggestedUpcoming.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div
+                      className="text-[11px] font-semibold px-1"
+                      style={{color: 'var(--m3-on-surface-variant)'}}
+                    >
+                      Quick pick (current schedule · or enter custom below)
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {suggestedUpcoming.map((preset) => {
+                        const selected =
+                          newUpcomingName.trim().toLowerCase() === preset.name.toLowerCase();
+                        return (
+                          <button
+                            key={preset.name}
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('tap', 8);
+                              setNewUpcomingName(preset.name);
+                              setNewUpcomingDate(preset.startDate);
+                              setQuickDateError(null);
+                            }}
+                            className="h-9 px-3.5 rounded-full text-[12px] font-bold press-scale"
+                            style={{
+                              backgroundColor: selected
+                                ? 'var(--m3-primary)'
+                                : 'var(--m3-surface-container-highest)',
+                              color: selected
+                                ? 'var(--m3-on-primary)'
+                                : 'var(--m3-on-surface)',
+                            }}
+                          >
+                            {preset.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <label
+                    className="text-[11px] font-semibold px-1 block"
+                    style={{color: 'var(--m3-on-surface-variant)'}}
+                  >
+                    Session name (custom allowed anytime)
+                  </label>
+                  <input
+                    type="text"
+                    value={newUpcomingName}
+                    onChange={(e) => setNewUpcomingName(e.target.value)}
+                    placeholder="e.g., May 2027 or Nov 2028"
+                    className="w-full h-11 px-4 rounded-[18px] text-[13.5px] font-semibold outline-none"
+                    style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('tap', 8);
+                    setPickingDate('newSession');
+                  }}
+                  className="w-full text-left p-3.5 rounded-[20px] flex items-center justify-between press-scale"
+                  style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+                >
+                  <div>
+                    <span className="text-[10.5px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
+                      Session start date
+                    </span>
+                    <span className="text-[13.5px] font-bold tabular-nums-expressive">
+                      {newUpcomingDate ? formatDisplayDate(newUpcomingDate) : 'Pick start date'}
+                    </span>
+                  </div>
+                  <Calendar className="w-4 h-4 opacity-70" />
+                </button>
+                {(newDateInvalid || quickDateError) && (
+                  <div
+                    className="rounded-[18px] p-3 text-[12px] font-semibold"
+                    style={{
+                      backgroundColor: 'var(--m3-error-container)',
+                      color: 'var(--m3-on-error-container)',
+                    }}
+                  >
+                    {quickDateError || 'Past dates cannot be set as your active upcoming session.'}
+                  </div>
+                )}
+              </div>
+            </PhoneBottomSheet>
+
+            {/* Always-Editable Active Upcoming Session Sheet (Start Date Only) */}
+            <PhoneBottomSheet
+              open={editingUpcomingOpen && Boolean(upcomingSession)}
+              onClose={() => setEditingUpcomingOpen(false)}
+              title="Edit upcoming session"
+              subtitle="Linked directly with your Sessions tab"
+              footer={
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setEditingUpcomingOpen(false)}
+                    className="px-4 py-2 text-sm font-medium rounded-full"
+                    style={{color: 'var(--m3-primary)'}}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!upcomingNameDraft.trim() || editDateInvalid}
+                    onClick={() => {
+                      if (!upcomingSession || !upcomingNameDraft.trim() || editDateInvalid) return;
+                      triggerHaptic('confirm', 12);
+                      onUpdateSession(upcomingSession.id, {
+                        name: upcomingNameDraft.trim(),
+                        startDate: upcomingStartDraft,
+                        endDate: '',
+                        isUpcoming: true,
+                      });
+                      setEditingUpcomingOpen(false);
+                    }}
+                    className="px-5 py-2 text-sm font-semibold rounded-full press-scale disabled:opacity-45"
+                    style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
+                  >
+                    Save
+                  </button>
+                </>
+              }
             >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={!upcomingNameDraft.trim()}
-              onClick={() => {
-                if (!upcomingSession || !upcomingNameDraft.trim()) return;
-                triggerHaptic('confirm', 12);
-                onUpdateSession(upcomingSession.id, {
-                  name: upcomingNameDraft.trim(),
-                  startDate: upcomingStartDraft,
-                  endDate: '',
-                });
-                setEditingUpcomingOpen(false);
-              }}
-              className="px-5 py-2 text-sm font-semibold rounded-full press-scale disabled:opacity-45"
-              style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
-            >
-              Save
-            </button>
+              <div className="space-y-3 py-1">
+                <div className="space-y-1">
+                  <label
+                    className="text-[11px] font-semibold px-1 block"
+                    style={{color: 'var(--m3-on-surface-variant)'}}
+                  >
+                    Session name
+                  </label>
+                  <input
+                    type="text"
+                    value={upcomingNameDraft}
+                    onChange={(e) => setUpcomingNameDraft(e.target.value)}
+                    placeholder="e.g., May 2027"
+                    className="w-full h-11 px-4 rounded-[18px] text-[13.5px] font-semibold outline-none"
+                    style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('tap', 8);
+                    setPickingDate('session');
+                  }}
+                  className="w-full text-left p-3.5 rounded-[20px] flex items-center justify-between press-scale"
+                  style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+                >
+                  <div>
+                    <span className="text-[10.5px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
+                      Session start date
+                    </span>
+                    <span className="text-[13.5px] font-bold tabular-nums-expressive">
+                      {formatDisplayDate(upcomingStartDraft)}
+                    </span>
+                  </div>
+                  <Calendar className="w-4 h-4 opacity-70" />
+                </button>
+                {editDateInvalid && (
+                  <div
+                    className="rounded-[18px] p-3 text-[12px] font-semibold"
+                    style={{
+                      backgroundColor: 'var(--m3-error-container)',
+                      color: 'var(--m3-on-error-container)',
+                    }}
+                  >
+                    This date has already passed. Choose today or a future date to keep it active.
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingUpcomingOpen(false);
+                    onNavigate('sessions');
+                  }}
+                  className="w-full h-10 rounded-full text-[12px] font-bold press-scale"
+                  style={{
+                    backgroundColor: 'var(--m3-primary-container)',
+                    color: 'var(--m3-on-primary-container)',
+                  }}
+                >
+                  Manage target papers
+                </button>
+              </div>
+            </PhoneBottomSheet>
           </>
-        }
-      >
-        <div className="space-y-3 py-1">
-          <div className="space-y-1">
-            <label
-              className="text-[11px] font-semibold px-1 block"
-              style={{color: 'var(--m3-on-surface-variant)'}}
-            >
-              Session name
-            </label>
-            <input
-              type="text"
-              value={upcomingNameDraft}
-              onChange={(e) => setUpcomingNameDraft(e.target.value)}
-              placeholder="e.g., May 2027"
-              className="w-full h-11 px-4 rounded-[18px] text-[13.5px] font-semibold outline-none"
-              style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
-            />
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('tap', 8);
-              setPickingDate('session');
-            }}
-            className="w-full text-left p-3.5 rounded-[20px] flex items-center justify-between press-scale"
-            style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
-          >
-            <div>
-              <span className="text-[10.5px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
-                Session start date
-              </span>
-              <span className="text-[13.5px] font-bold tabular-nums-expressive">
-                {formatDisplayDate(upcomingStartDraft)}
-              </span>
-            </div>
-            <Calendar className="w-4 h-4 opacity-70" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setEditingUpcomingOpen(false);
-              onNavigate('sessions');
-            }}
-            className="w-full h-10 rounded-full text-[12px] font-bold press-scale"
-            style={{
-              backgroundColor: 'var(--m3-primary-container)',
-              color: 'var(--m3-on-primary-container)',
-            }}
-          >
-            Manage target papers
-          </button>
-        </div>
-      </PhoneBottomSheet>
+        );
+      })()}
 
       {/* Quick Candidate Profile Sheet */}
       <PhoneBottomSheet

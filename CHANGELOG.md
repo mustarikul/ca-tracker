@@ -17,3 +17,15 @@ All major updates to **CA Tracker** are listed here and surfaced automatically i
 ### In-App Update Changelog
 - Display structured "What's new" highlights inside the update prompt modal and Settings updater card.
 - Automatically generate `changelog` arrays and formatted release notes from git commits in the signed release workflow.
+
+### Exam Sittings, Archive & Failsafes
+- Split Settings into **Exam sittings** and **Past paper archive** with reference-aware delete warnings (keeping graded exam history and logged study hours safe) and automatic transition of past sittings into the archive on exam day.
+- Hardened active upcoming session logic across Journey, Sessions, and widgets so past or unknown sittings cannot be selected as upcoming, with built-in May 2027 & November 2027 presets.
+- Future sittings are excluded from the rolling 10-paper readiness count and separated cleanly in the **Papers → Past Papers** checklist.
+- Unknown/earlier sessions now always sort first and display **Date unknown** instead of a placeholder date.
+
+### Study Timer, Results & Visual Polish
+- Kept **Papers** stat cards clean and symmetrical by removing the extra remaining count label under **Readiness**.
+- Eliminated timer state drift and attributed completed focus sessions to the revision round active when the timer started.
+- **Log past result** and quick failure logging now require explicit paper and grade selection before saving, marking already-passed papers clearly.
+

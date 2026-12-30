@@ -17,6 +17,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
 import android.text.format.DateFormat
+import android.util.Log
 import android.view.HapticFeedbackConstants
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -277,6 +278,7 @@ class MainActivity : AppCompatActivity() {
         })
 
         webView.loadUrl("https://appassets.androidplatform.net/www/index.html")
+        WidgetHelper.refreshAll(this)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -336,6 +338,7 @@ class MainActivity : AppCompatActivity() {
             pendingUpdateApkFile = null
             launchApkInstaller(pendingApk)
         }
+        WidgetHelper.refreshAll(this)
     }
 
     private fun canRequestApkInstall(): Boolean {
@@ -410,12 +413,13 @@ class MainActivity : AppCompatActivity() {
         fullscreenFocusActive = enabled
         fullscreenLockOverlayActive = enabled && showOverLockScreen
         val controller = WindowInsetsControllerCompat(window, window.decorView)
+        // Always allow normal Android screen timeout even in fullscreen focus mode
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (enabled) {
             controller.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller.hide(WindowInsetsCompat.Type.systemBars())
             rootContainer.setPadding(0, 0, 0, 0)
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val attrs = window.attributes
                 attrs.layoutInDisplayCutoutMode =
@@ -425,7 +429,6 @@ class MainActivity : AppCompatActivity() {
         } else {
             controller.show(WindowInsetsCompat.Type.systemBars())
             rootContainer.setPadding(lastBarLeftPx, lastBarTopPx, lastBarRightPx, lastImeBottomPx)
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val attrs = window.attributes
                 attrs.layoutInDisplayCutoutMode =
@@ -807,10 +810,22 @@ class MainActivity : AppCompatActivity() {
                 val prefs = getSharedPreferences(WidgetHelper.PREFS_NAME, MODE_PRIVATE)
                 val editor = prefs.edit()
 
+                root.optJSONObject("theme")?.let { t ->
+                    editor
+                        .putString("theme_palette", t.optString("palette", "ca"))
+                        .putString("theme_mode", t.optString("mode", "system"))
+                        .putBoolean("theme_isDark", t.optBoolean("isDark", false))
+                        .putString("theme_light_json", t.optJSONObject("light")?.toString() ?: "")
+                        .putString("theme_dark_json", t.optJSONObject("dark")?.toString() ?: "")
+                }
+
                 root.optJSONObject("articleship")?.let { a ->
                     editor
                         .putString("firm", a.optString("firm", "ICAB Training Period"))
                         .putString("dates", a.optString("dates", "Open app to set dates"))
+                        .putString("art_startDateIso", a.optString("startDateIso", ""))
+                        .putString("art_endDateIso", a.optString("endDateIso", ""))
+                        .putBoolean("art_confirmedComplete", a.optBoolean("confirmedComplete", false))
                         .putInt("daysValue", a.optInt("daysValue", 0).coerceAtLeast(0))
                         .putString("daysLabel", a.optString("daysLabel", "days left"))
                         .putFloat("progressPct", a.optDouble("progressPct", 0.0).toFloat().coerceIn(0f, 100f))
@@ -824,6 +839,7 @@ class MainActivity : AppCompatActivity() {
                         .putBoolean("exam_hasSession", e.optBoolean("hasSession", false))
                         .putString("exam_name", e.optString("name", "No sitting scheduled"))
                         .putString("exam_dateLabel", e.optString("dateLabel", "Date TBA"))
+                        .putString("exam_startDateIso", e.optString("startDateIso", ""))
                         .putInt("exam_daysLeft", e.optInt("daysLeft", 0))
                         .putBoolean("exam_ended", e.optBoolean("ended", false))
                         .putInt("exam_targetCount", e.optInt("targetCount", 0).coerceAtLeast(0))
@@ -831,6 +847,7 @@ class MainActivity : AppCompatActivity() {
 
                 root.optJSONObject("rhythm")?.let { r ->
                     editor
+                        .putString("rhythm_todayIso", r.optString("todayIso", ""))
                         .putInt("rhythm_todayMins", r.optInt("todayMins", 0).coerceAtLeast(0))
                         .putInt("rhythm_weekMins", r.optInt("weekMins", 0).coerceAtLeast(0))
                         .putInt("rhythm_streak", r.optInt("streak", 0).coerceAtLeast(0))
@@ -851,10 +868,10 @@ class MainActivity : AppCompatActivity() {
                         .putInt("papers_failures", p.optInt("failures", 0).coerceAtLeast(0))
                 }
 
-                editor.apply()
+                editor.commit()
                 WidgetHelper.refreshAll(this@MainActivity)
-            } catch (_: Exception) {
-                // Ignore malformed widget sync payloads safely
+            } catch (e: Exception) {
+                Log.e("CATrackerWidget", "syncAllWidgets failed", e)
             }
         }
 

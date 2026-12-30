@@ -368,6 +368,33 @@ export function FirstRunSetup({
         ))}
       </div>
 
+      {/* Prominent On-Device Privacy Highlight */}
+      <div
+        className="rounded-[22px] px-3.5 py-3 flex items-start gap-3"
+        style={{
+          backgroundColor: 'var(--m3-success-container)',
+          color: 'var(--m3-on-success-container)',
+        }}
+      >
+        <div
+          className="w-8 h-8 rounded-[12px] flex items-center justify-center shrink-0 mt-0.5"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--m3-success) 16%, transparent)',
+            color: 'var(--m3-success)',
+          }}
+        >
+          <ShieldCheck className="w-4.5 h-4.5" />
+        </div>
+        <div className="min-w-0 leading-snug">
+          <div className="text-[12.5px] font-bold font-display">
+            100% private · Stays on your phone
+          </div>
+          <p className="text-[11px] opacity-85 mt-0.5">
+            All your profile info, exam history, and study logs stay strictly inside this phone and never leave your device.
+          </p>
+        </div>
+      </div>
+
       {step === 1 && (
         <div className="space-y-4">
           {/* Restore from local backup card */}

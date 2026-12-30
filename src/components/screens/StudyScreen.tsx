@@ -224,12 +224,56 @@ export function StudyScreen({
       state.focusTimer.running
   );
 
+  const activeClockForTick =
+    state.focusTimers?.[state.focusTimer.mode] || state.focusTimer;
+  const activeTickRunning = activeClockForTick.running && Boolean(activeClockForTick.startedAt);
+  const activeTickStartedAt = activeClockForTick.startedAt;
+  const activeTickAccumulated = activeClockForTick.accumulatedMs;
+  const activeTickIsCountdown = state.focusTimer.mode === 'deepWork';
+
   useEffect(() => {
     if (!anyTimerRunning) return;
-    setTickNow(Date.now());
-    const id = setInterval(() => setTickNow(Date.now()), 400);
-    return () => clearInterval(id);
-  }, [anyTimerRunning]);
+    let timeoutId: number | null = null;
+    let cancelled = false;
+
+    const scheduleNextSecond = () => {
+      if (cancelled) return;
+      const now = Date.now();
+      setTickNow(now);
+
+      // Compute exact millisecond wait until the next whole-second visual digit flip
+      let waitMs = 1000 - (now % 1000);
+      if (activeTickRunning && activeTickStartedAt) {
+        const elapsed = activeTickAccumulated + Math.max(0, now - activeTickStartedAt);
+        const mod = elapsed % 1000;
+        if (activeTickIsCountdown) {
+          // formatClock uses Math.floor(remainingMs / 1000): flips when elapsed crosses next multiple of 1000
+          waitMs = 1000 - mod;
+        } else {
+          waitMs = 1000 - mod;
+        }
+      }
+      // +6ms safety pad guarantees Date.now() is cleanly past the integer boundary (no double/early flips)
+      const clampedDelay = Math.max(120, Math.min(1050, Math.round(waitMs) + 6));
+      timeoutId = window.setTimeout(scheduleNextSecond, clampedDelay);
+    };
+
+    const handleVisibility = () => {
+      if (!document.hidden && !cancelled) {
+        if (timeoutId !== null) window.clearTimeout(timeoutId);
+        scheduleNextSecond();
+      }
+    };
+
+    scheduleNextSecond();
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      cancelled = true;
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [anyTimerRunning, activeTickRunning, activeTickStartedAt, activeTickAccumulated, activeTickIsCountdown]);
 
   // Sync Android 12h / 24h clock format and DND permission state on resume
   useEffect(() => {

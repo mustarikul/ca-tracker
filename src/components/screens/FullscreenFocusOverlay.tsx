@@ -269,8 +269,8 @@ export function FullscreenFocusOverlay({
 
   // Responsive SVG dial coordinates inside a fixed 286x286 viewBox
   const viewSize = 286;
-  const stroke = 11;
-  const radius = (viewSize - stroke * 2) / 2;
+  const strokeWidth = 15;
+  const radius = (viewSize - strokeWidth * 2) / 2;
   const center = viewSize / 2;
   const circumference = 2 * Math.PI * radius;
   const clampedPct = Math.max(0, Math.min(100, progressPct));
@@ -290,9 +290,6 @@ export function FullscreenFocusOverlay({
   const onAccentContainerVar = isCountdown
     ? 'var(--m3-on-primary-container)'
     : 'var(--m3-on-tertiary-container)';
-
-  const tickCount = 12;
-  const milestoneIndices = isCountdown ? new Set([0, 3, 6, 9]) : new Set([0, 4, 8]);
 
   const container = getOverlayContainer();
   if (!container) return null;
@@ -322,14 +319,14 @@ export function FullscreenFocusOverlay({
         }}
       />
 
-      {/* Full-screen single flexible card surface — zero borders, zero scrollbars */}
+      {/* Full-screen cohesive M3 Expressive surface matching the rest of the app */}
       <div
         className="relative z-10 h-full w-full overflow-hidden flex flex-col"
         style={{
           transform: surfaceTransform,
           opacity: isExpanded ? 1 : 0,
           borderRadius: isExpanded ? '0px' : '32px',
-          backgroundColor: 'var(--m3-surface-container-lowest)',
+          backgroundColor: 'var(--m3-surface)',
           color: 'var(--m3-on-surface)',
           transition: isExiting
             ? `transform ${EXIT_MS}ms cubic-bezier(0.3, 0, 0.8, 0.15), opacity ${EXIT_MS}ms ease, border-radius ${EXIT_MS}ms ease`
@@ -337,33 +334,34 @@ export function FullscreenFocusOverlay({
           willChange: 'transform, opacity',
         }}
       >
-        {/* Lightweight soft radial aura */}
+        {/* Warm expressive ambient tonal aura */}
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute -top-28 left-1/2 w-[140vw] max-w-[680px] h-[55%] -translate-x-1/2 ${
+          className={`pointer-events-none absolute -top-24 left-1/2 w-[140vw] max-w-[680px] h-[52%] -translate-x-1/2 ${
             isExpanded && running ? 'animate-m3-aura' : ''
           }`}
           style={{
-            opacity: running ? (quietMode ? 0.18 : 0.30) : quietMode ? 0.08 : 0.15,
-            background: `radial-gradient(closest-side, ${accentVar} 0%, transparent 100%)`,
+            opacity: running ? (quietMode ? 0.24 : 0.42) : quietMode ? 0.14 : 0.24,
+            background: `radial-gradient(closest-side, ${accentContainerVar} 0%, transparent 100%)`,
             transition: 'opacity 600ms ease',
           }}
         />
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute -bottom-28 left-1/2 w-[130vw] max-w-[620px] h-[48%] -translate-x-1/2 ${
+          className={`pointer-events-none absolute -bottom-24 left-1/2 w-[130vw] max-w-[620px] h-[46%] -translate-x-1/2 ${
             isExpanded && running ? 'animate-m3-aura-alt' : ''
           }`}
           style={{
-            opacity: running ? (quietMode ? 0.12 : 0.22) : 0.09,
-            background: 'radial-gradient(closest-side, var(--m3-secondary) 0%, transparent 100%)',
+            opacity: running ? 0.28 : 0.16,
+            background:
+              'radial-gradient(closest-side, var(--m3-secondary-container) 0%, transparent 100%)',
             transition: 'opacity 600ms ease',
           }}
         />
 
-        {/* Flexible edge-to-edge single-card layout — adapts cleanly to any screen size */}
+        {/* Flexible edge-to-edge layout */}
         <div
-          className="relative z-10 flex-1 min-h-0 w-full flex flex-col justify-between gap-[clamp(8px,1.5dvh,20px)] overflow-hidden"
+          className="relative z-10 flex-1 min-h-0 w-full flex flex-col justify-between gap-[clamp(10px,1.7dvh,22px)] overflow-hidden"
           style={{
             paddingLeft: 'max(env(safe-area-inset-left, 0px), clamp(18px, 5vw, 32px))',
             paddingRight: 'max(env(safe-area-inset-right, 0px), clamp(18px, 5vw, 32px))',
@@ -371,11 +369,11 @@ export function FullscreenFocusOverlay({
             paddingBottom: 'max(env(safe-area-inset-bottom, 0px), clamp(16px, 2.8dvh, 32px))',
           }}
         >
-          {/* Top chrome: mode pill + live clock + exit */}
+          {/* Top chrome: mode label + system clock + exit */}
           <div className="flex items-center justify-between gap-2 shrink-0 w-full">
             <div className="flex items-center gap-2 min-w-0">
               <span
-                className="h-8 px-3 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0"
+                className="h-9 px-3.5 rounded-full text-[12px] font-bold inline-flex items-center gap-2 shrink-0"
                 style={{
                   backgroundColor: accentContainerVar,
                   color: onAccentContainerVar,
@@ -389,16 +387,28 @@ export function FullscreenFocusOverlay({
               </span>
               {quietMode && (
                 <span
-                  className="w-8 h-8 rounded-full inline-flex items-center justify-center shrink-0"
+                  className="w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0"
                   style={{
                     backgroundColor: 'var(--m3-secondary-container)',
                     color: 'var(--m3-on-secondary-container)',
                   }}
-                  title="Quiet mode active"
+                  title="Quiet mode armed"
                 >
-                  <Moon className="w-3.5 h-3.5" />
+                  <Moon className="w-4 h-4" />
                 </span>
               )}
+            </div>
+
+            <div className="text-center hidden min-[340px]:block">
+              <div className="text-[14px] font-bold font-display leading-none tabular-nums-expressive">
+                {currentClockLabel}
+              </div>
+              <div
+                className="text-[10px] font-medium mt-0.5"
+                style={{color: 'var(--m3-on-surface-variant)'}}
+              >
+                {currentDateLabel}
+              </div>
             </div>
 
             <button
@@ -416,176 +426,161 @@ export function FullscreenFocusOverlay({
             </button>
           </div>
 
-          {/* Android-aware clock & date */}
-          <div className="flex flex-col items-center text-center shrink-0">
-            <div className="text-[clamp(22px,3.2vh,29px)] font-bold font-display tracking-tight leading-none tabular-nums-expressive">
-              {currentClockLabel}
-            </div>
-            <div
-              className="text-[11px] font-semibold mt-1 opacity-65"
-              style={{color: 'var(--m3-on-surface-variant)'}}
-            >
-              {currentDateLabel}
-            </div>
-          </div>
-
-          {/* Center stage: flexible container adapting cleanly to any screen height */}
-          <div className="flex-1 min-h-0 flex flex-col items-center justify-center text-center gap-[clamp(10px,1.9vh,20px)] overflow-hidden">
-            <div className="space-y-0.5 max-w-[330px] shrink-0">
-              <div className="text-[clamp(15px,2.2vh,19px)] font-extrabold font-display tracking-tight leading-snug line-clamp-2 text-balance">
+          {/* Center expressive hero stage */}
+          <div className="flex-1 min-h-0 flex flex-col items-center justify-center text-center gap-[clamp(12px,2vh,22px)] overflow-hidden">
+            {/* Paper title card */}
+            <div className="space-y-0.5 max-w-[340px] shrink-0 px-2">
+              <div className="text-[clamp(17px,2.5vh,22px)] font-extrabold font-display tracking-tight leading-snug line-clamp-2 text-balance">
                 {paperName}
               </div>
               <div
-                className="text-[11.5px] font-medium truncate opacity-75"
+                className="text-[12px] font-medium truncate"
                 style={{color: 'var(--m3-on-surface-variant)'}}
               >
                 {subtitle}
               </div>
             </div>
 
-            {/* Fluid orbital chronograph dial (scales smoothly with viewport height) */}
+            {/* Expressive Rounded Hero Timer Card with Thick Juicy Progress Ring */}
             <div
-              className="relative flex items-center justify-center shrink-0 aspect-square"
-              style={{width: 'clamp(184px, 31vh, 272px)'}}
+              className="w-full max-w-[340px] rounded-[36px] p-[clamp(18px,3vh,26px)] flex flex-col items-center justify-center shrink-0 shadow-xs"
+              style={{
+                backgroundColor: 'var(--m3-surface-container-low)',
+              }}
             >
-              {running && isExpanded && (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-3 rounded-full border-2 animate-m3-halo"
-                  style={{borderColor: accentVar}}
-                />
-              )}
-
-              <svg
-                viewBox={`0 0 ${viewSize} ${viewSize}`}
-                className="w-full h-full overflow-visible"
-                aria-hidden="true"
+              <div
+                className="relative flex items-center justify-center aspect-square"
+                style={{width: 'clamp(192px, 31vh, 258px)'}}
               >
-                <circle
-                  cx={center}
-                  cy={center}
-                  r={radius - 14}
-                  fill="var(--m3-surface-container-low)"
-                  opacity="0.72"
-                />
-
-                {Array.from({length: tickCount}).map((_, idx) => {
-                  const isMajor = milestoneIndices.has(idx);
-                  const angleRad = ((idx / tickCount) * 360 - 90) * (Math.PI / 180);
-                  const outerR = radius + 11;
-                  const innerR = isMajor ? radius + 3 : radius + 6;
-                  return (
-                    <line
-                      key={idx}
-                      x1={center + innerR * Math.cos(angleRad)}
-                      y1={center + innerR * Math.sin(angleRad)}
-                      x2={center + outerR * Math.cos(angleRad)}
-                      y2={center + outerR * Math.sin(angleRad)}
-                      stroke={isMajor ? accentVar : 'var(--m3-outline-variant)'}
-                      strokeWidth={isMajor ? 2.6 : 1.5}
-                      strokeLinecap="round"
-                      opacity={isMajor ? 0.72 : 0.42}
-                    />
-                  );
-                })}
-
-                <circle
-                  cx={center}
-                  cy={center}
-                  r={radius}
-                  fill="none"
-                  stroke="var(--m3-surface-container-highest)"
-                  strokeWidth={stroke}
-                />
-
-                <circle
-                  cx={center}
-                  cy={center}
-                  r={radius}
-                  fill="none"
-                  stroke={accentVar}
-                  strokeWidth={stroke}
-                  strokeLinecap="round"
-                  strokeDasharray={circumference}
-                  strokeDashoffset={dashOffset}
-                  transform={`rotate(-90 ${center} ${center})`}
-                  style={{
-                    transition: 'stroke-dashoffset 280ms linear',
-                  }}
-                />
-
-                {clampedPct > 0.6 && (
-                  <circle
-                    cx={tipX}
-                    cy={tipY}
-                    r={stroke * 0.52}
-                    fill="var(--m3-surface-container-lowest)"
-                    stroke={accentVar}
-                    strokeWidth={3.5}
+                {running && isExpanded && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-2 rounded-full animate-m3-halo"
+                    style={{
+                      boxShadow: `inset 0 0 0 2px ${accentVar}`,
+                      opacity: 0.25,
+                    }}
                   />
                 )}
-              </svg>
 
-              <div className="absolute inset-0 flex flex-col items-center justify-center px-5">
-                <span
-                  className="text-[clamp(9.5px,1.25vh,11px)] font-bold uppercase tracking-[0.15em] opacity-65 mb-1"
-                  style={{color: 'var(--m3-on-surface-variant)'}}
+                <svg
+                  viewBox={`0 0 ${viewSize} ${viewSize}`}
+                  className="w-full h-full overflow-visible"
+                  aria-hidden="true"
                 >
-                  {running
-                    ? isCountdown
-                      ? 'Remaining'
-                      : 'Elapsed'
-                    : elapsedMs > 0
-                    ? 'Paused'
-                    : 'Ready'}
-                </span>
+                  {/* Soft filled inner tonal disc matching app cards */}
+                  <circle
+                    cx={center}
+                    cy={center}
+                    r={radius - 16}
+                    fill="var(--m3-surface-container)"
+                  />
 
-                <span className="text-[clamp(36px,6.2vh,56px)] font-extrabold font-display tracking-tight leading-none tabular-nums-expressive">
-                  {formatClock(displayMs)}
-                </span>
+                  {/* Thick Material 3 Expressive rounded track */}
+                  <circle
+                    cx={center}
+                    cy={center}
+                    r={radius}
+                    fill="none"
+                    stroke="var(--m3-surface-container-highest)"
+                    strokeWidth={15}
+                  />
 
-                <span
-                  className="text-[clamp(10px,1.35vh,11.5px)] font-bold mt-2 tabular-nums-expressive"
-                  style={{color: accentVar}}
-                >
-                  {isCountdown
-                    ? etaLabel
-                      ? `${Math.round(clampedPct)}% · Finishes ${etaLabel}`
-                      : `${Math.round(clampedPct)}% · ${Math.round(targetMs / 60000)}m session`
-                    : `Block ${currentBlockNumber} · ${minutesInCurrentBlock}/15m`}
-                </span>
+                  {/* Bold rounded progress arc */}
+                  <circle
+                    cx={center}
+                    cy={center}
+                    r={radius}
+                    fill="none"
+                    stroke={accentVar}
+                    strokeWidth={15}
+                    strokeLinecap="round"
+                    strokeDasharray={circumference}
+                    strokeDashoffset={dashOffset}
+                    transform={`rotate(-90 ${center} ${center})`}
+                    style={{
+                      transition: 'stroke-dashoffset 220ms cubic-bezier(0.2, 0, 0, 1)',
+                    }}
+                  />
 
-                {!isCountdown && completedBlocks > 0 && (
-                  <div
-                    className="flex items-center gap-1 mt-1.5"
-                    aria-label={`${completedBlocks} completed 15-minute blocks`}
+                  {/* Expressive endpoint pill dot */}
+                  {clampedPct > 0.8 && (
+                    <circle
+                      cx={tipX}
+                      cy={tipY}
+                      r={4.5}
+                      fill={isCountdown ? 'var(--m3-on-primary)' : 'var(--m3-on-tertiary)'}
+                    />
+                  )}
+                </svg>
+
+                <div className="absolute inset-0 flex flex-col items-center justify-center px-6">
+                  <span
+                    className="text-[12px] font-semibold mb-1"
+                    style={{color: 'var(--m3-on-surface-variant)'}}
                   >
-                    {Array.from({length: Math.min(8, completedBlocks)}).map((_, idx) => (
-                      <span
-                        key={idx}
-                        className="w-1.5 h-1.5 rounded-full"
-                        style={{backgroundColor: accentVar}}
-                      />
-                    ))}
-                    {completedBlocks > 8 && (
-                      <span
-                        className="text-[9.5px] font-bold tabular-nums-expressive"
-                        style={{color: accentVar}}
-                      >
-                        +{completedBlocks - 8}
-                      </span>
-                    )}
-                  </div>
-                )}
+                    {running
+                      ? isCountdown
+                        ? 'Remaining'
+                        : 'Elapsed'
+                      : elapsedMs > 0
+                      ? 'Paused'
+                      : 'Ready'}
+                  </span>
+
+                  <span
+                    className="text-[clamp(38px,6.4vh,56px)] font-extrabold font-display tracking-tight leading-none tabular-nums-expressive"
+                    style={{color: 'var(--m3-on-surface)'}}
+                  >
+                    {formatClock(displayMs)}
+                  </span>
+
+                  <span
+                    className="mt-2.5 px-3 py-1 rounded-full text-[11px] font-bold tabular-nums-expressive"
+                    style={{
+                      backgroundColor: accentContainerVar,
+                      color: onAccentContainerVar,
+                    }}
+                  >
+                    {isCountdown
+                      ? etaLabel
+                        ? `${Math.round(clampedPct)}% · Finishes ${etaLabel}`
+                        : `${Math.round(clampedPct)}% · ${Math.round(targetMs / 60000)}m session`
+                      : `Block ${currentBlockNumber} · ${minutesInCurrentBlock}/15m`}
+                  </span>
+
+                  {!isCountdown && completedBlocks > 0 && (
+                    <div
+                      className="flex items-center gap-1 mt-2"
+                      aria-label={`${completedBlocks} completed 15-minute blocks`}
+                    >
+                      {Array.from({length: Math.min(8, completedBlocks)}).map((_, idx) => (
+                        <span
+                          key={idx}
+                          className="w-1.5 h-1.5 rounded-full"
+                          style={{backgroundColor: accentVar}}
+                        />
+                      ))}
+                      {completedBlocks > 8 && (
+                        <span
+                          className="text-[10px] font-bold tabular-nums-expressive"
+                          style={{color: accentVar}}
+                        >
+                          +{completedBlocks - 8}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
             {objectives.length > 0 && (
-              <div className="flex flex-wrap justify-center gap-1.5 max-w-[330px] shrink-0">
+              <div className="flex flex-wrap justify-center gap-1.5 max-w-[340px] shrink-0">
                 {objectives.slice(0, 2).map((obj) => (
                   <span
                     key={obj.id}
-                    className="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold truncate max-w-[155px]"
+                    className="px-3 py-1 rounded-full text-[11px] font-semibold truncate max-w-[160px]"
                     style={{
                       backgroundColor: 'var(--m3-surface-container-high)',
                       color: 'var(--m3-on-surface-variant)',
@@ -596,7 +591,7 @@ export function FullscreenFocusOverlay({
                 ))}
                 {objectives.length > 2 && (
                   <span
-                    className="px-2 py-0.5 rounded-full text-[10.5px] font-bold"
+                    className="px-2.5 py-1 rounded-full text-[11px] font-bold"
                     style={{
                       backgroundColor: 'var(--m3-surface-container-high)',
                       color: 'var(--m3-on-surface)',
@@ -608,19 +603,18 @@ export function FullscreenFocusOverlay({
               </div>
             )}
 
-            {/* Stronger Focus Thought card — solid tonal surface (no heavy blur filter) */}
+            {/* Focus Thought card */}
             <button
               type="button"
               onClick={() => swapQuote(true)}
-              className="w-full max-w-[356px] rounded-[24px] px-4 py-[clamp(10px,1.5vh,14px)] space-y-1.5 text-left press-scale border shrink-0"
+              className="w-full max-w-[340px] rounded-[24px] px-4 py-[clamp(10px,1.5vh,14px)] space-y-1 text-left press-scale shrink-0"
               style={{
                 backgroundColor: 'var(--m3-surface-container-low)',
-                borderColor: 'var(--m3-outline-variant)',
               }}
             >
               <div className="flex items-center justify-between gap-2">
                 <span
-                  className="inline-flex items-center gap-1.5 text-[10.5px] font-bold"
+                  className="inline-flex items-center gap-1.5 text-[11px] font-bold"
                   style={{color: accentVar}}
                 >
                   <Sparkles className="w-3.5 h-3.5" />
@@ -629,7 +623,7 @@ export function FullscreenFocusOverlay({
                 <Shuffle className="w-3.5 h-3.5 opacity-45 shrink-0" />
               </div>
               <p
-                className="text-[clamp(12.5px,1.8vh,14.5px)] font-semibold leading-snug font-display line-clamp-3"
+                className="text-[clamp(12.5px,1.8vh,14px)] font-semibold leading-snug font-display line-clamp-3"
                 style={{
                   opacity: quoteVisible ? 1 : 0,
                   transform: quoteVisible ? 'translateY(0px)' : 'translateY(4px)',

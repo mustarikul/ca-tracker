@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowDown,
   ArrowUp,
+  Calendar,
   Check,
   CheckCircle2,
   Copy,
@@ -18,12 +19,23 @@ import {
   ShieldAlert,
   ShieldCheck,
   Smartphone,
+  Star,
   Sun,
   Trash2,
   Upload,
   UserRound,
 } from 'lucide-react';
-import {ColorPalette, ThemeMode, TrackerState} from '../../types/icab';
+import {COLOR_THEMES} from '../../data/colorThemes';
+import {INITIAL_PAST_PAPER_SESSIONS} from '../../data/icabCurriculum';
+import {ColorPalette, ExamSessionRecord, ThemeMode, TrackerState} from '../../types/icab';
+import {
+  buildPastPaperArchive,
+  canBeActiveUpcomingSession,
+  formatDisplayDate,
+  getSessionReferenceCounts,
+  inferSessionStartDateFromName,
+  isUnknownSessionLabel,
+} from '../../utils/calculations';
 import {extractChangelogItems} from '../../utils/changelog';
 import {triggerHaptic} from '../../utils/haptics';
 import {
@@ -44,10 +56,18 @@ interface SettingsScreenProps {
   onSetTheme: (mode: ThemeMode) => void;
   onSetColorPalette: (palette: ColorPalette) => void;
   onUpdateReleaseConfig: (patch: Partial<TrackerState['releaseConfig']>) => void;
+  onAddExamSession: (
+    name: string,
+    startDate: string,
+    isUpcoming?: boolean,
+    extras?: {endDate?: string}
+  ) => string;
+  onDeleteExamSession: (sessionId: string, strategy: 'reassign' | 'removeRefs') => void;
+  onSetActiveUpcoming: (sessionId: string) => boolean;
   onAddSessionLabel: (label: string) => void;
   onRenameSessionLabel: (oldLabel: string, newLabel: string) => boolean;
   onReorderSessionLabel: (label: string, direction: 'up' | 'down') => void;
-  onDeleteSessionLabel: (label: string) => void;
+  onDeleteSessionLabel: (label: string, removeRefs?: boolean) => void;
   onExport: () => void;
   onImport: (text: string) => {ok: boolean; message: string};
   onResetAll: () => void;
@@ -83,6 +103,9 @@ export function SettingsScreen({
   onSetTheme,
   onSetColorPalette,
   onUpdateReleaseConfig,
+  onAddExamSession,
+  onDeleteExamSession,
+  onSetActiveUpcoming,
   onAddSessionLabel,
   onRenameSessionLabel,
   onReorderSessionLabel,
@@ -124,7 +147,10 @@ export function SettingsScreen({
   const [firmDraft, setFirmDraft] = useState(state.articleship.firmName);
   const [principalDraft, setPrincipalDraft] = useState(state.articleship.principalName);
 
-  // Universal Session List manager state
+  // Exam sittings & Past paper archive manager state
+  const [sittingsExpanded, setSittingsExpanded] = useState(false);
+  const [newSittingName, setNewSittingName] = useState('');
+  const [sittingToDelete, setSittingToDelete] = useState<ExamSessionRecord | null>(null);
   const [sessionManagerExpanded, setSessionManagerExpanded] = useState(false);
   const [newUniversalSession, setNewUniversalSession] = useState('');
   const [renameTarget, setRenameTarget] = useState<string | null>(null);
@@ -393,13 +419,33 @@ export function SettingsScreen({
     setRenameError(null);
   };
 
+  const handleAddSitting = () => {
+    const trimmed = newSittingName.trim();
+    if (!trimmed) return;
+    const inferredDate = inferSessionStartDateFromName(trimmed);
+    const eligible = canBeActiveUpcomingSession({name: trimmed, startDate: inferredDate});
+    onAddExamSession(trimmed, inferredDate, eligible && !state.sessions.some((s) => s.isUpcoming));
+    setNewSittingName('');
+  };
+
   const displayName = state.articleship.fullName?.trim() || 'ICAB Student';
   const displayMeta = [state.articleship.firmName?.trim(), state.articleship.icabRegNo?.trim()]
     .filter(Boolean)
     .join(' · ');
-  const visibleSessions = sessionManagerExpanded
-    ? state.pastPaperSessions
-    : state.pastPaperSessions.slice(0, 5);
+  const archiveItems = buildPastPaperArchive(
+    state.sessions,
+    state.customPastPaperLabels,
+    INITIAL_PAST_PAPER_SESSIONS,
+    state.pastPaperArchiveOrder
+  );
+  const visibleArchive = sessionManagerExpanded ? archiveItems : archiveItems.slice(0, 5);
+  const visibleSittings = sittingsExpanded ? state.sessions : state.sessions.slice(0, 5);
+  const sittingDeleteCounts = sittingToDelete
+    ? getSessionReferenceCounts(state, sittingToDelete.name, sittingToDelete.id)
+    : null;
+  const archiveDeleteCounts = sessionToDelete
+    ? getSessionReferenceCounts(state, sessionToDelete)
+    : null;
 
   return (
     <div className="space-y-4 pb-28">
@@ -412,41 +458,53 @@ export function SettingsScreen({
 
       {/* Personal Information (compact private entry -> opens edit sheet) */}
       <section
-        className="rounded-[26px] p-4 flex items-center justify-between gap-3"
+        className="rounded-[26px] p-4 space-y-3"
         style={{backgroundColor: 'var(--m3-surface-container-low)'}}
       >
-        <div className="flex items-center gap-3 min-w-0">
-          <div
-            className="w-11 h-11 rounded-[18px] flex items-center justify-center shrink-0"
-            style={{
-              backgroundColor: 'var(--m3-primary-container)',
-              color: 'var(--m3-on-primary-container)',
-            }}
-          >
-            <UserRound className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-[14px] font-bold truncate">{displayName}</div>
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <div
-              className="text-[11.5px] truncate"
-              style={{color: 'var(--m3-on-surface-variant)'}}
+              className="w-11 h-11 rounded-[18px] flex items-center justify-center shrink-0"
+              style={{
+                backgroundColor: 'var(--m3-primary-container)',
+                color: 'var(--m3-on-primary-container)',
+              }}
             >
-              {displayMeta || 'Personal information hidden'}
+              <UserRound className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[14px] font-bold truncate">{displayName}</div>
+              <div
+                className="text-[11.5px] truncate"
+                style={{color: 'var(--m3-on-surface-variant)'}}
+              >
+                {displayMeta || 'Personal information hidden'}
+              </div>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={openProfileEditor}
+            className="h-9 px-3.5 rounded-full text-[11.5px] font-bold flex items-center gap-1.5 shrink-0 press-scale"
+            style={{
+              backgroundColor: 'var(--m3-surface-container-highest)',
+              color: 'var(--m3-on-surface)',
+            }}
+          >
+            <Pencil className="w-3.5 h-3.5" />
+            Edit
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={openProfileEditor}
-          className="h-9 px-3.5 rounded-full text-[11.5px] font-bold flex items-center gap-1.5 shrink-0 press-scale"
+        <div
+          className="rounded-[16px] px-3 py-2 flex items-center gap-2 text-[11px] font-medium"
           style={{
-            backgroundColor: 'var(--m3-surface-container-highest)',
-            color: 'var(--m3-on-surface)',
+            backgroundColor: 'var(--m3-success-container)',
+            color: 'var(--m3-on-success-container)',
           }}
         >
-          <Pencil className="w-3.5 h-3.5" />
-          Edit
-        </button>
+          <ShieldCheck className="w-3.5 h-3.5 shrink-0" style={{color: 'var(--m3-success)'}} />
+          <span>Stored locally only — your personal info never leaves this phone.</span>
+        </div>
       </section>
 
       {/* Appearance: Sliding Theme Tabs + Color Palette (CA / System Dynamic) */}
@@ -466,16 +524,16 @@ export function SettingsScreen({
           size="sm"
         />
 
-        {/* Color Palette: CA (ICAB crimson) vs System (Dynamic Material You wallpaper colors) */}
-        <div className="space-y-2 pt-0.5">
-          <span className="text-[12px] font-semibold block">Color theme</span>
-          <div className="grid grid-cols-2 gap-2.5">
-            {(
-              [
-                {id: 'ca', label: 'CA', desc: 'ICAB crimson', swatch: '#9A141A'},
-                {id: 'system', label: 'System', desc: 'Dynamic M3 color', swatch: '#2D5D73'},
-              ] as const
-            ).map((opt) => {
+        {/* Curated Material 3 Expressive Color Themes (syncs dynamically to home screen widgets) */}
+        <div className="space-y-2.5 pt-0.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12px] font-semibold">Color theme</span>
+            <span className="text-[10.5px]" style={{color: 'var(--m3-on-surface-variant)'}}>
+              Syncs app &amp; widgets
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {COLOR_THEMES.map((opt) => {
               const active = state.colorPalette === opt.id;
               return (
                 <button
@@ -485,7 +543,7 @@ export function SettingsScreen({
                     triggerHaptic('tap', 10);
                     onSetColorPalette(opt.id);
                   }}
-                  className="p-3 rounded-[20px] border flex items-center gap-2.5 text-left transition-all press-scale"
+                  className="p-2.5 rounded-[20px] border flex items-center gap-2.5 text-left transition-all press-scale"
                   style={{
                     backgroundColor: active
                       ? 'var(--m3-primary-container)'
@@ -497,29 +555,205 @@ export function SettingsScreen({
                   }}
                 >
                   <span
-                    className="w-6 h-6 rounded-full shrink-0 ring-2 ring-white/50"
-                    style={{
-                      background:
-                        opt.id === 'system'
-                          ? 'linear-gradient(135deg, #2D5D73 0%, #6D5E0F 55%, #4F5B92 100%)'
-                          : opt.swatch,
-                    }}
-                  />
-                  <div className="min-w-0">
-                    <div className="text-[12.5px] font-bold leading-tight">{opt.label}</div>
-                    <div className="text-[10.5px] opacity-80 truncate">{opt.desc}</div>
+                    className="w-8 h-8 rounded-full shrink-0 overflow-hidden grid grid-cols-2 grid-rows-2 ring-1 ring-black/10"
+                    aria-hidden="true"
+                  >
+                    {opt.id === 'system' ? (
+                      <span
+                        className="col-span-2 row-span-2"
+                        style={{
+                          background:
+                            'conic-gradient(from 45deg, #2B5F7A, #C4E7FF, #605A7D, #146C43, #2B5F7A)',
+                        }}
+                      />
+                    ) : (
+                      <>
+                        <span className="col-span-2" style={{backgroundColor: opt.swatchPrimary}} />
+                        <span style={{backgroundColor: opt.swatchContainer}} />
+                        <span style={{backgroundColor: opt.swatchTertiary}} />
+                      </>
+                    )}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[12px] font-bold leading-tight truncate">{opt.label}</div>
+                    <div className="text-[10px] opacity-75 truncate">{opt.desc}</div>
                   </div>
+                  {active && (
+                    <Check className="w-3.5 h-3.5 shrink-0" style={{color: 'var(--m3-primary)'}} />
+                  )}
                 </button>
               );
             })}
           </div>
           <p className="text-[11px] leading-snug" style={{color: 'var(--m3-on-surface-variant)'}}>
-            System matches your Android 12+ wallpaper palette automatically.
+            System matches your Android 12+ wallpaper palette. Home screen widgets update automatically to match your chosen theme.
           </p>
         </div>
       </section>
 
-      {/* Universal Session List Manager */}
+      {/* Exam Sittings (single source of truth for real past, today & upcoming ICAB exams) */}
+      <section
+        className="rounded-[26px] p-4 space-y-3"
+        style={{backgroundColor: 'var(--m3-surface-container-low)'}}
+      >
+        <div className="flex items-start gap-2.5 min-w-0">
+          <div
+            className="w-9 h-9 rounded-[14px] flex items-center justify-center shrink-0 mt-0.5"
+            style={{
+              backgroundColor: 'var(--m3-primary-container)',
+              color: 'var(--m3-on-primary-container)',
+            }}
+          >
+            <Calendar className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[13.5px] font-bold font-display">Exam sittings</div>
+            <div className="text-[11px]" style={{color: 'var(--m3-on-surface-variant)'}}>
+              Real past &amp; upcoming sittings ({state.sessions.length} total). Past sittings join your archive automatically.
+            </div>
+          </div>
+        </div>
+
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={newSittingName}
+            onChange={(e) => setNewSittingName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleAddSitting();
+            }}
+            placeholder="Add sitting (e.g., May 2027)"
+            className="flex-1 h-10 px-3.5 rounded-[18px] text-[12.5px] outline-none"
+            style={{
+              backgroundColor: 'var(--m3-surface-container-highest)',
+              color: 'var(--m3-on-surface)',
+            }}
+          />
+          <button
+            type="button"
+            disabled={!newSittingName.trim()}
+            onClick={handleAddSitting}
+            className="h-10 px-4 rounded-full text-[12px] font-bold flex items-center gap-1 shrink-0 press-scale disabled:opacity-45"
+            style={{
+              backgroundColor: 'var(--m3-primary)',
+              color: 'var(--m3-on-primary)',
+            }}
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add
+          </button>
+        </div>
+
+        {state.sessions.length === 0 ? (
+          <div
+            className="rounded-[16px] px-3.5 py-3 text-[11.5px]"
+            style={{
+              backgroundColor: 'var(--m3-surface-container-high)',
+              color: 'var(--m3-on-surface-variant)',
+            }}
+          >
+            No exam sittings added yet. Add May 2027 or any past/future sitting above or in the Sessions tab.
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            {visibleSittings.map((sitting) => {
+              const isUnknown = isUnknownSessionLabel(sitting.name);
+              const canActivate = canBeActiveUpcomingSession(sitting);
+              const metaParts = [
+                isUnknown ? 'Date unknown' : formatDisplayDate(sitting.startDate),
+                sitting.isUpcoming
+                  ? 'Active upcoming'
+                  : canActivate
+                  ? 'Upcoming'
+                  : 'Past',
+                sitting.entries.length > 0
+                  ? `${sitting.entries.length} ${sitting.entries.length === 1 ? 'paper' : 'papers'}`
+                  : null,
+              ].filter(Boolean);
+              return (
+                <div
+                  key={sitting.id}
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-[16px]"
+                  style={{
+                    backgroundColor: sitting.isUpcoming
+                      ? 'var(--m3-primary-container)'
+                      : 'var(--m3-surface-container-high)',
+                    color: sitting.isUpcoming
+                      ? 'var(--m3-on-primary-container)'
+                      : 'var(--m3-on-surface)',
+                  }}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[12.5px] font-semibold truncate">{sitting.name}</div>
+                    <div
+                      className="text-[10.5px] truncate opacity-80"
+                    >
+                      {metaParts.join(' · ')}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    {canActivate && !sitting.isUpcoming && (
+                      <button
+                        type="button"
+                        onClick={() => onSetActiveUpcoming(sitting.id)}
+                        className="w-7 h-7 rounded-full flex items-center justify-center opacity-80 hover:opacity-100 press-scale"
+                        title="Set as active upcoming sitting"
+                        aria-label={`Set ${sitting.name} as active upcoming`}
+                      >
+                        <Star className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('tap', 8);
+                        setRenameTarget(sitting.name);
+                        setRenameDraft(sitting.name);
+                        setRenameError(null);
+                      }}
+                      className="w-7 h-7 rounded-full flex items-center justify-center opacity-80 hover:opacity-100 press-scale"
+                      aria-label={`Rename ${sitting.name}`}
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('tap', 8);
+                        setSittingToDelete(sitting);
+                      }}
+                      className="w-7 h-7 rounded-full flex items-center justify-center opacity-80 hover:opacity-100 press-scale"
+                      style={{color: 'var(--m3-error)'}}
+                      aria-label={`Delete ${sitting.name}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {state.sessions.length > 5 && (
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('tap', 8);
+              setSittingsExpanded((v) => !v);
+            }}
+            className="w-full h-9 rounded-full text-[12px] font-bold press-scale"
+            style={{
+              backgroundColor: 'var(--m3-surface-container-high)',
+              color: 'var(--m3-primary)',
+            }}
+          >
+            {sittingsExpanded ? 'Show fewer' : `Show all ${state.sessions.length} sittings`}
+          </button>
+        )}
+      </section>
+
+      {/* Past Paper Archive (checklist pool for the rolling 10-paper readiness target) */}
       <section
         className="rounded-[26px] p-4 space-y-3"
         style={{backgroundColor: 'var(--m3-surface-container-low)'}}
@@ -536,15 +770,14 @@ export function SettingsScreen({
               <ListOrdered className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <div className="text-[13.5px] font-bold font-display">Universal session list</div>
+              <div className="text-[13.5px] font-bold font-display">Past paper archive</div>
               <div className="text-[11px]" style={{color: 'var(--m3-on-surface-variant)'}}>
-                Used everywhere sessions are picked ({state.pastPaperSessions.length} total)
+                Checklist pool for readiness ({archiveItems.length} total). Built-in archive + past sittings + custom mocks.
               </div>
             </div>
           </div>
         </div>
 
-        {/* Add new session inline */}
         <div className="flex gap-2">
           <input
             type="text"
@@ -553,7 +786,7 @@ export function SettingsScreen({
             onKeyDown={(e) => {
               if (e.key === 'Enter') handleAddUniversalSession();
             }}
-            placeholder="Add session (e.g., May 2027)"
+            placeholder="Add custom label (e.g., May 2018 or Mock A)"
             className="flex-1 h-10 px-3.5 rounded-[18px] text-[12.5px] outline-none"
             style={{
               backgroundColor: 'var(--m3-surface-container-highest)',
@@ -575,15 +808,21 @@ export function SettingsScreen({
           </button>
         </div>
 
-        {/* Ordered rows with move up / down / rename / guarded delete */}
         <div className="space-y-1.5">
-          {visibleSessions.map((label) => {
-            const idx = state.pastPaperSessions.indexOf(label);
+          {visibleArchive.map((item) => {
+            const idx = archiveItems.findIndex((a) => a.label === item.label);
             const isFirst = idx === 0;
-            const isLast = idx === state.pastPaperSessions.length - 1;
+            const isLast = idx === archiveItems.length - 1;
+            const sourceTag =
+              item.source === 'builtin'
+                ? 'Built-in'
+                : item.source === 'sitting'
+                ? 'From sitting'
+                : 'Custom';
+            const canDelete = item.source === 'custom';
             return (
               <div
-                key={label}
+                key={item.label}
                 className="flex items-center justify-between gap-2 px-3 py-2 rounded-[16px]"
                 style={{backgroundColor: 'var(--m3-surface-container-high)'}}
               >
@@ -594,59 +833,71 @@ export function SettingsScreen({
                   >
                     {idx + 1}
                   </span>
-                  <span className="text-[12.5px] font-semibold truncate">{label}</span>
+                  <div className="min-w-0">
+                    <div className="text-[12.5px] font-semibold truncate">{item.label}</div>
+                    <div
+                      className="text-[10px]"
+                      style={{color: 'var(--m3-on-surface-variant)'}}
+                    >
+                      {sourceTag}
+                    </div>
+                  </div>
                 </div>
                 <div className="flex items-center gap-0.5 shrink-0">
                   <button
                     type="button"
                     disabled={isFirst}
-                    onClick={() => onReorderSessionLabel(label, 'up')}
+                    onClick={() => onReorderSessionLabel(item.label, 'up')}
                     className="w-7 h-7 rounded-full flex items-center justify-center disabled:opacity-25 press-scale"
-                    aria-label={`Move ${label} up`}
+                    aria-label={`Move ${item.label} up`}
                   >
                     <ArrowUp className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
                     disabled={isLast}
-                    onClick={() => onReorderSessionLabel(label, 'down')}
+                    onClick={() => onReorderSessionLabel(item.label, 'down')}
                     className="w-7 h-7 rounded-full flex items-center justify-center disabled:opacity-25 press-scale"
-                    aria-label={`Move ${label} down`}
+                    aria-label={`Move ${item.label} down`}
                   >
                     <ArrowDown className="w-3.5 h-3.5" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('tap', 8);
-                      setRenameTarget(label);
-                      setRenameDraft(label);
-                      setRenameError(null);
-                    }}
-                    className="w-7 h-7 rounded-full flex items-center justify-center opacity-80 hover:opacity-100 press-scale"
-                    aria-label={`Rename ${label}`}
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('tap', 8);
-                      setSessionToDelete(label);
-                    }}
-                    className="w-7 h-7 rounded-full flex items-center justify-center opacity-80 hover:opacity-100 press-scale"
-                    style={{color: 'var(--m3-error)'}}
-                    aria-label={`Delete ${label}`}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {item.source !== 'builtin' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('tap', 8);
+                        setRenameTarget(item.label);
+                        setRenameDraft(item.label);
+                        setRenameError(null);
+                      }}
+                      className="w-7 h-7 rounded-full flex items-center justify-center opacity-80 hover:opacity-100 press-scale"
+                      aria-label={`Rename ${item.label}`}
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  {canDelete && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('tap', 8);
+                        setSessionToDelete(item.label);
+                      }}
+                      className="w-7 h-7 rounded-full flex items-center justify-center opacity-80 hover:opacity-100 press-scale"
+                      style={{color: 'var(--m3-error)'}}
+                      aria-label={`Delete ${item.label}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             );
           })}
         </div>
 
-        {state.pastPaperSessions.length > 5 && (
+        {archiveItems.length > 5 && (
           <button
             type="button"
             onClick={() => {
@@ -661,7 +912,7 @@ export function SettingsScreen({
           >
             {sessionManagerExpanded
               ? 'Show fewer'
-              : `Show all ${state.pastPaperSessions.length} sessions`}
+              : `Show all ${archiveItems.length} archive items`}
           </button>
         )}
       </section>
@@ -1090,6 +1341,17 @@ export function SettingsScreen({
         }
       >
         <div className="space-y-3 py-1">
+          <div
+            className="rounded-[18px] px-3.5 py-2.5 flex items-start gap-2.5 text-[11.5px] leading-snug"
+            style={{
+              backgroundColor: 'var(--m3-success-container)',
+              color: 'var(--m3-on-success-container)',
+            }}
+          >
+            <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" style={{color: 'var(--m3-success)'}} />
+            <span>All your data stays strictly on your phone and never leaves your device.</span>
+          </div>
+
           <div>
             <label
               className="text-[11px] font-semibold block mb-1"
@@ -1228,19 +1490,130 @@ export function SettingsScreen({
         </div>
       </PhoneBottomSheet>
 
-      {/* Delete Universal Session Confirmation Dialog */}
+      {/* Reference-aware Delete Exam Sitting Sheet */}
+      <PhoneBottomSheet
+        open={Boolean(sittingToDelete)}
+        onClose={() => setSittingToDelete(null)}
+        title={`Delete "${sittingToDelete?.name || ''}"?`}
+        subtitle="Choose how to handle any linked records"
+        footer={
+          <button
+            type="button"
+            onClick={() => setSittingToDelete(null)}
+            className="px-4 py-2 text-sm font-medium rounded-full"
+            style={{color: 'var(--m3-primary)'}}
+          >
+            Keep sitting
+          </button>
+        }
+      >
+        {sittingToDelete && sittingDeleteCounts && (
+          <div className="space-y-3 py-1">
+            <div
+              className="rounded-[18px] p-3.5 text-[12.5px] leading-relaxed"
+              style={{
+                backgroundColor:
+                  sittingDeleteCounts.total > 0
+                    ? 'var(--m3-error-container)'
+                    : 'var(--m3-surface-container-high)',
+                color:
+                  sittingDeleteCounts.total > 0
+                    ? 'var(--m3-on-error-container)'
+                    : 'var(--m3-on-surface-variant)',
+              }}
+            >
+              {sittingDeleteCounts.total === 0 ? (
+                <span>No past paper checkboxes, study logs, or exam results reference this sitting.</span>
+              ) : (
+                <span>
+                  Referenced by{' '}
+                  <strong>
+                    {[
+                      sittingDeleteCounts.examEntries > 0
+                        ? `${sittingDeleteCounts.examEntries} exam ${sittingDeleteCounts.examEntries === 1 ? 'result' : 'results'}`
+                        : null,
+                      sittingDeleteCounts.solvedPastPapers > 0
+                        ? `${sittingDeleteCounts.solvedPastPapers} solved past ${sittingDeleteCounts.solvedPastPapers === 1 ? 'paper' : 'papers'}`
+                        : null,
+                      sittingDeleteCounts.studyLogs > 0
+                        ? `${sittingDeleteCounts.studyLogs} study ${sittingDeleteCounts.studyLogs === 1 ? 'log' : 'logs'}`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}
+                  </strong>
+                  .
+                </span>
+              )}
+            </div>
+
+            {sittingDeleteCounts.examEntries > 0 && !isUnknownSessionLabel(sittingToDelete.name) && (
+              <button
+                type="button"
+                onClick={() => {
+                  onDeleteExamSession(sittingToDelete.id, 'reassign');
+                  setSittingToDelete(null);
+                }}
+                className="w-full h-11 px-4 rounded-full text-[13px] font-bold press-scale"
+                style={{
+                  backgroundColor: 'var(--m3-primary)',
+                  color: 'var(--m3-on-primary)',
+                }}
+              >
+                Move results to Unknown Session &amp; delete
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                onDeleteExamSession(sittingToDelete.id, 'removeRefs');
+                setSittingToDelete(null);
+              }}
+              className="w-full h-11 px-4 rounded-full text-[13px] font-bold press-scale"
+              style={{
+                backgroundColor: 'var(--m3-error)',
+                color: 'var(--m3-on-error)',
+              }}
+            >
+              {sittingDeleteCounts.total > 0
+                ? 'Delete & clear links (keeps study hours)'
+                : 'Delete sitting'}
+            </button>
+          </div>
+        )}
+      </PhoneBottomSheet>
+
+      {/* Reference-aware Delete Custom Archive Label Dialog */}
       <M3ConfirmDialog
         open={Boolean(sessionToDelete)}
         onClose={() => setSessionToDelete(null)}
         onConfirm={() => {
           if (sessionToDelete) {
-            onDeleteSessionLabel(sessionToDelete);
+            onDeleteSessionLabel(sessionToDelete, Boolean(archiveDeleteCounts && archiveDeleteCounts.total > 0));
           }
         }}
         icon={<Trash2 className="w-6 h-6" />}
         title={`Delete "${sessionToDelete || ''}"?`}
-        message="This removes the session from your universal list across all pickers. Existing logged exam results remain safe in your history."
-        confirmLabel="Delete session"
+        message={
+          archiveDeleteCounts && archiveDeleteCounts.total > 0
+            ? `Used in ${[
+                archiveDeleteCounts.solvedPastPapers > 0
+                  ? `${archiveDeleteCounts.solvedPastPapers} solved past ${archiveDeleteCounts.solvedPastPapers === 1 ? 'paper' : 'papers'}`
+                  : null,
+                archiveDeleteCounts.studyLogs > 0
+                  ? `${archiveDeleteCounts.studyLogs} study ${archiveDeleteCounts.studyLogs === 1 ? 'log' : 'logs'}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(' and ')}. Deleting removes this custom label and clears those checklist tags (logged study minutes stay intact).`
+            : 'Removes this custom label from your past paper archive.'
+        }
+        confirmLabel={
+          archiveDeleteCounts && archiveDeleteCounts.total > 0
+            ? 'Delete & clear links'
+            : 'Delete label'
+        }
         cancelLabel="Keep"
       />
 

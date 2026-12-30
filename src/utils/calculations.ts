@@ -8,8 +8,11 @@ import {
   PaperDef,
   PaperPrepState,
   PaperProgressBreakdown,
+  PastPaperArchiveItem,
   SessionPaperEntry,
+  SessionReferenceCounts,
   StudyLogEntry,
+  TrackerState,
 } from '../types/icab';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -172,8 +175,8 @@ export function computePaperStatuses(sessions: ExamSessionRecord[]): Record<stri
     };
   }
 
-  // Chronological oldest -> newest for consistent immutable pass detection
-  const ordered = [...sessions].sort((a, b) => a.startDate.localeCompare(b.startDate));
+  // Chronological oldest -> newest (Unknown Session always strictly first)
+  const ordered = [...sessions].sort(compareSessionsChronologically);
 
   for (const session of ordered) {
     for (const entry of session.entries) {
@@ -465,12 +468,22 @@ export function parseLegacyResultSheet(text: string): ParsedLegacyResult[] {
 }
 
 export function getUpcomingSessionCountdown(targetIsoDate: string, now = new Date()) {
+  if (!targetIsoDate) {
+    return {days: 0, hours: 0, minutes: 0, isPast: false, isToday: false};
+  }
   const target = parseLocalDate(targetIsoDate);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
   const diff = Math.max(0, target.getTime() - now.getTime());
   const days = Math.floor(diff / MS_PER_DAY);
   const hours = Math.floor((diff % MS_PER_DAY) / (60 * 60 * 1000));
   const minutes = Math.floor((diff % (60 * 60 * 1000)) / (60 * 1000));
-  return {days, hours, minutes, isPast: target.getTime() <= now.getTime()};
+  return {
+    days,
+    hours,
+    minutes,
+    isToday: today.getTime() === target.getTime(),
+    isPast: today.getTime() > target.getTime(),
+  };
 }
 
 /**
@@ -487,4 +500,286 @@ export function hasSessionEnded(
   const anchor = parseLocalDate(anchorIso);
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
   return today.getTime() > anchor.getTime();
+}
+
+export type SessionLifecycle = 'upcoming' | 'today' | 'past';
+
+/**
+ * Single source of truth for where a sitting sits relative to today (local midnight).
+ */
+export function getSessionLifecycle(
+  session: {startDate: string; endDate?: string},
+  now = new Date()
+): SessionLifecycle {
+  if (!session.startDate) return 'past';
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+  const start = parseLocalDate(session.startDate);
+  const end = parseLocalDate(session.endDate || session.startDate);
+  if (today.getTime() > end.getTime()) return 'past';
+  if (today.getTime() >= start.getTime() && today.getTime() <= end.getTime()) return 'today';
+  return 'upcoming';
+}
+
+export function isUnknownSessionLabel(name: string): boolean {
+  const lower = name.trim().toLowerCase();
+  return (
+    !lower ||
+    lower.includes('unknown') ||
+    lower.includes('cannot recall') ||
+    lower.includes('earlier')
+  );
+}
+
+/**
+ * Failsafe guard: a past session or unknown/dateless placeholder can NEVER be set active upcoming.
+ */
+export function canBeActiveUpcomingSession(
+  session: {name?: string; startDate: string; endDate?: string},
+  now = new Date()
+): boolean {
+  if (!session.startDate) return false;
+  if (session.name && isUnknownSessionLabel(session.name)) return false;
+  return !hasSessionEnded(session, now);
+}
+
+/**
+ * Returns the single valid active upcoming session shared by Journey, Sessions, and Android Widgets.
+ * Never falls back to an expired/past sitting.
+ */
+export function getActiveUpcomingSession(
+  sessions: ExamSessionRecord[],
+  now = new Date()
+): ExamSessionRecord | undefined {
+  return sessions.find((s) => s.isUpcoming && canBeActiveUpcomingSession(s, now));
+}
+
+export function compareSessionsChronologically(
+  a: {name: string; startDate: string},
+  b: {name: string; startDate: string}
+): number {
+  const aUnknown = isUnknownSessionLabel(a.name);
+  const bUnknown = isUnknownSessionLabel(b.name);
+  if (aUnknown !== bUnknown) return aUnknown ? -1 : 1;
+  return (a.startDate || '').localeCompare(b.startDate || '');
+}
+
+/**
+ * Shared month/year parser for converting labels like "May 2027" into ISO start dates.
+ */
+export function inferSessionStartDateFromName(name: string, fallbackYear?: number): string {
+  const lower = name.toLowerCase();
+  if (isUnknownSessionLabel(name)) return '1970-01-01';
+  const yMatch = name.match(/(20\d{2})/);
+  const year = yMatch ? yMatch[1] : String(fallbackYear ?? new Date().getFullYear());
+  const monthMap: [string, string][] = [
+    ['jan', '01'], ['feb', '02'], ['mar', '03'], ['apr', '04'],
+    ['may', '05'], ['jun', '06'], ['jul', '07'], ['aug', '08'],
+    ['sep', '09'], ['oct', '10'], ['nov', '11'], ['dec', '12'],
+  ];
+  const found = monthMap.find(([m]) => lower.includes(m));
+  return `${year}-${found ? found[1] : '06'}-01`;
+}
+
+/**
+ * Case-insensitive deduplication preserving universal session list ordering.
+ */
+export function dedupeSessionLabels(labels: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of labels) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+export interface SuggestedUpcomingSession {
+  name: string;
+  startDate: string;
+  policyNote?: string;
+}
+
+/**
+ * Future-proof ICAB half-yearly exam sitting presets (May & November).
+ * Explicitly surfaces May 2027 & November 2027 while still rolling forward automatically
+ * into 2028, 2029, ... so users never hit a dead end when circulars change.
+ */
+export function getSuggestedUpcomingSessions(
+  now = new Date(),
+  existingNames: string[] = [],
+  count = 4
+): SuggestedUpcomingSession[] {
+  const existingLower = new Set(existingNames.map((n) => n.trim().toLowerCase()));
+  const startYear = Math.max(now.getFullYear(), 2027);
+  const candidates: SuggestedUpcomingSession[] = [];
+
+  for (let year = now.getFullYear(); year <= startYear + 3; year++) {
+    for (const slot of [
+      {monthName: 'May', iso: `${year}-05-01`},
+      {monthName: 'November', iso: `${year}-11-01`},
+    ]) {
+      const name = `${slot.monthName} ${year}`;
+      if (hasSessionEnded({startDate: slot.iso}, now)) continue;
+      if (existingLower.has(name.toLowerCase())) continue;
+      candidates.push({
+        name,
+        startDate: slot.iso,
+        policyNote: year === 2027 ? 'Current policy' : undefined,
+      });
+      if (candidates.length >= count) return candidates;
+    }
+  }
+  return candidates;
+}
+
+/**
+ * Returns past-paper eligible session labels (excludes future upcoming sittings that haven't
+ * started yet so adding May 2027 / November 2027 never skews the rolling 10-paper denominator).
+ */
+export function getPastPaperEligibleSessions(
+  pastPaperSessions: string[],
+  sessions: ExamSessionRecord[],
+  now = new Date(),
+  includeSolvedLabels: string[] = []
+): string[] {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+  const solvedLower = new Set(includeSolvedLabels.map((s) => s.trim().toLowerCase()));
+  const futureSessionNames = new Set(
+    sessions
+      .filter((s) => s.startDate && parseLocalDate(s.startDate).getTime() > today.getTime())
+      .map((s) => s.name.trim().toLowerCase())
+  );
+
+  return dedupeSessionLabels(pastPaperSessions).filter((label) => {
+    const key = label.trim().toLowerCase();
+    if (solvedLower.has(key)) return true;
+    if (futureSessionNames.has(key)) return false;
+    return true;
+  });
+}
+
+/**
+ * Derives the unified Past Paper Archive from:
+ * 1. Past/today ExamSessionRecord sittings (auto-included once startDate <= today)
+ * 2. User-added custom archive/mock labels (customPastPaperLabels)
+ * 3. Built-in historical ICAB archive (builtInLabels)
+ *
+ * Future sittings are excluded automatically until exam day arrives.
+ */
+export function buildPastPaperArchive(
+  sessions: ExamSessionRecord[],
+  customPastPaperLabels: string[],
+  builtInLabels: string[],
+  archiveOrder?: string[],
+  now = new Date()
+): PastPaperArchiveItem[] {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+  const byKey = new Map<string, PastPaperArchiveItem>();
+  const builtInLower = new Set(builtInLabels.map((l) => l.trim().toLowerCase()));
+
+  // 1. Non-future real exam sittings (newest first)
+  const pastSittings = sessions
+    .filter((s) => {
+      if (!s.name.trim() || isUnknownSessionLabel(s.name)) return false;
+      if (!s.startDate) return true;
+      return parseLocalDate(s.startDate).getTime() <= today.getTime();
+    })
+    .sort((a, b) => (b.startDate || '').localeCompare(a.startDate || ''));
+
+  for (const s of pastSittings) {
+    const trimmed = s.name.trim();
+    const key = trimmed.toLowerCase();
+    if (!byKey.has(key)) {
+      byKey.set(key, {
+        label: trimmed,
+        source: builtInLower.has(key) ? 'builtin' : 'sitting',
+        sessionId: s.id,
+      });
+    }
+  }
+
+  // 2. Custom archive/mock labels
+  for (const raw of customPastPaperLabels) {
+    const trimmed = raw.trim();
+    if (!trimmed || isUnknownSessionLabel(trimmed)) continue;
+    const key = trimmed.toLowerCase();
+    if (!byKey.has(key)) {
+      byKey.set(key, {
+        label: trimmed,
+        source: builtInLower.has(key) ? 'builtin' : 'custom',
+      });
+    }
+  }
+
+  // 3. Built-in historical archive baseline
+  for (const raw of builtInLabels) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (!byKey.has(key)) {
+      byKey.set(key, {label: trimmed, source: 'builtin'});
+    }
+  }
+
+  const ordered: PastPaperArchiveItem[] = [];
+  const used = new Set<string>();
+
+  if (Array.isArray(archiveOrder) && archiveOrder.length > 0) {
+    for (const raw of archiveOrder) {
+      const key = raw.trim().toLowerCase();
+      const item = byKey.get(key);
+      if (item && !used.has(key)) {
+        ordered.push(item);
+        used.add(key);
+      }
+    }
+  }
+
+  // Append any newly arrived sittings, custom labels, or built-ins not yet in archiveOrder
+  // Put newly arrived sittings & custom labels before older built-ins for relevance
+  const remaining = Array.from(byKey.entries()).filter(([k]) => !used.has(k));
+  const sittingRest = remaining.filter(([, v]) => v.source === 'sitting').map(([, v]) => v);
+  const customRest = remaining.filter(([, v]) => v.source === 'custom').map(([, v]) => v);
+  const builtinRest = remaining.filter(([, v]) => v.source === 'builtin').map(([, v]) => v);
+
+  return [...ordered, ...sittingRest, ...customRest, ...builtinRest];
+}
+
+/**
+ * Counts all references to a session/archive label so delete confirmations can warn accurately.
+ */
+export function getSessionReferenceCounts(
+  state: Pick<TrackerState, 'paperPrep' | 'studyLogs' | 'sessions'>,
+  label: string,
+  sessionId?: string
+): SessionReferenceCounts {
+  const key = label.trim().toLowerCase();
+  let solvedPastPapers = 0;
+
+  for (const prep of Object.values(state.paperPrep)) {
+    solvedPastPapers += prep.pastPapers.filter((s) => s.trim().toLowerCase() === key).length;
+    for (const round of prep.revisionRounds) {
+      solvedPastPapers += round.pastPapers.filter((s) => s.trim().toLowerCase() === key).length;
+    }
+  }
+
+  const studyLogs = state.studyLogs.filter(
+    (l) => (l.pastPaperSession || '').trim().toLowerCase() === key
+  ).length;
+
+  const matchedSession = sessionId
+    ? state.sessions.find((s) => s.id === sessionId)
+    : state.sessions.find((s) => s.name.trim().toLowerCase() === key);
+  const examEntries = matchedSession ? matchedSession.entries.length : 0;
+
+  return {
+    solvedPastPapers,
+    studyLogs,
+    examEntries,
+    total: solvedPastPapers + studyLogs + examEntries,
+  };
 }

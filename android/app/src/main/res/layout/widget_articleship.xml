@@ -6,7 +6,7 @@
     android:background="@drawable/widget_bg"
     android:gravity="center_vertical"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:padding="14dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -22,11 +22,12 @@
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/widget_eyebrow"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Articleship"
                 android:textColor="@color/widget_on_primary_muted"
-                android:textSize="10.5sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -37,7 +38,7 @@
                 android:maxLines="1"
                 android:text="ICAB Training Period"
                 android:textColor="@color/widget_on_primary"
-                android:textSize="15.5sp"
+                android:textSize="16sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -46,9 +47,9 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="Open app to set dates"
+                android:text="Open app to sync dates"
                 android:textColor="@color/widget_on_primary_muted"
-                android:textSize="10.5sp" />
+                android:textSize="11sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -61,11 +62,10 @@
                 android:id="@+id/widget_days_value"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFeatureSettings="tnum"
                 android:includeFontPadding="false"
                 android:text="0"
                 android:textColor="@color/widget_on_primary"
-                android:textSize="30sp"
+                android:textSize="32sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -83,14 +83,15 @@
         android:id="@+id/widget_progress_img"
         android:layout_width="match_parent"
         android:layout_height="12dp"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="10dp"
         android:contentDescription="@string/widget_articleship_label"
-        android:scaleType="fitXY" />
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_pill_overlay" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="3dp"
+        android:layout_marginTop="4dp"
         android:orientation="horizontal">
 
         <TextView
@@ -101,7 +102,7 @@
             android:gravity="start"
             android:text="Start"
             android:textColor="@color/widget_on_primary"
-            android:textSize="9.5sp"
+            android:textSize="10sp"
             android:textStyle="bold" />
 
         <TextView
@@ -112,7 +113,7 @@
             android:gravity="center"
             android:text="Year 1"
             android:textColor="@color/widget_on_primary_muted"
-            android:textSize="9.5sp"
+            android:textSize="10sp"
             android:textStyle="bold" />
 
         <TextView
@@ -123,7 +124,7 @@
             android:gravity="center"
             android:text="Year 2"
             android:textColor="@color/widget_on_primary_muted"
-            android:textSize="9.5sp"
+            android:textSize="10sp"
             android:textStyle="bold" />
 
         <TextView
@@ -134,14 +135,14 @@
             android:gravity="end"
             android:text="Finish"
             android:textColor="@color/widget_on_primary_muted"
-            android:textSize="9.5sp"
+            android:textSize="10sp"
             android:textStyle="bold" />
     </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="5dp"
+        android:layout_marginTop="6dp"
         android:orientation="horizontal">
 
         <TextView
@@ -149,18 +150,16 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:fontFeatureSettings="tnum"
             android:text="0% elapsed"
             android:textColor="@color/widget_on_primary"
-            android:textSize="10.5sp"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/widget_days_ratio"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:fontFeatureSettings="tnum"
-            android:text="0 / 0 days"
+            android:text="0 / 1095 days"
             android:textColor="@color/widget_on_primary_muted"
             android:textSize="10.5sp"
             android:textStyle="bold" />

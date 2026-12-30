@@ -23,13 +23,18 @@ import {
 import {triggerHaptic} from '../../utils/haptics';
 import {ICABGrade, SessionEntryStatus, TrackerState} from '../../types/icab';
 import {
+  canBeActiveUpcomingSession,
   checkEligibility,
   comparePapersByLevelAndOrder,
   computePaperStatuses,
   formatDisplayDate,
   formatShortDate,
+  getActiveUpcomingSession,
+  getSuggestedUpcomingSessions,
   getUpcomingSessionCountdown,
   hasSessionEnded,
+  inferSessionStartDateFromName,
+  isUnknownSessionLabel,
   todayISO,
 } from '../../utils/calculations';
 import {M3RadialProgress, M3SegmentedTabs, PhoneBottomSheet} from '../m3/M3Controls';
@@ -120,7 +125,7 @@ export function SessionsScreen({
 
   const [selectedSessionId, setSelectedSessionId] = useState<string>(
     () =>
-      state.sessions.find((s) => s.isUpcoming)?.id ||
+      getActiveUpcomingSession(state.sessions)?.id ||
       state.sessions[state.sessions.length - 1]?.id ||
       ''
   );
@@ -132,7 +137,7 @@ export function SessionsScreen({
   const [newSessionDate, setNewSessionDate] = useState(() => todayISO());
   const [newSessionEndDate, setNewSessionEndDate] = useState('');
   const [newSessionUpcoming, setNewSessionUpcoming] = useState(
-    () => !state.sessions.some((s) => s.isUpcoming)
+    () => !getActiveUpcomingSession(state.sessions)
   );
   const [pickingNewSessionField, setPickingNewSessionField] = useState<
     null | 'start' | 'end'
@@ -164,8 +169,8 @@ export function SessionsScreen({
   const [pastSessionLabel, setPastSessionLabel] = useState(
     state.pastPaperSessions[0] || 'Unknown Session'
   );
-  const [pastPaperId, setPastPaperId] = useState(ICAB_PAPERS[0].id);
-  const [pastGradeChoice, setPastGradeChoice] = useState<ICABGrade | 'pending'>('B');
+  const [pastPaperId, setPastPaperId] = useState('');
+  const [pastGradeChoice, setPastGradeChoice] = useState<ICABGrade | 'pending' | ''>('');
   const [pastNoteInput, setPastNoteInput] = useState('');
   const [pastNotes, setPastNotes] = useState<string[]>([]);
   const [pastPicker, setPastPicker] = useState<null | 'session' | 'paper' | 'grade'>(null);
@@ -175,10 +180,24 @@ export function SessionsScreen({
     return () => clearInterval(t);
   }, []);
 
-  // Ensure selectedSessionId and resultsFilter stay valid if sessions change
-  const activeUpcoming = state.sessions.find((s) => s.isUpcoming) || state.sessions[state.sessions.length - 1];
+  // Ensure activeUpcoming NEVER falls back to an expired/past session
+  const activeUpcoming = useMemo(
+    () => getActiveUpcomingSession(state.sessions, now),
+    [state.sessions, now]
+  );
+  const suggestedUpcoming = useMemo(
+    () =>
+      getSuggestedUpcomingSessions(
+        now,
+        state.sessions.map((s) => s.name),
+        4
+      ),
+    [state.sessions, now]
+  );
   const viewedSession =
-    state.sessions.find((s) => s.id === selectedSessionId) || activeUpcoming;
+    state.sessions.find((s) => s.id === selectedSessionId) ||
+    activeUpcoming ||
+    state.sessions[state.sessions.length - 1];
 
   useEffect(() => {
     if (resultsFilter === 'all') return;
@@ -252,6 +271,8 @@ export function SessionsScreen({
   );
 
   const viewedEnded = viewedSession ? hasSessionEnded(viewedSession, now) : false;
+  const viewedCanActivate = viewedSession ? canBeActiveUpcomingSession(viewedSession, now) : false;
+  const viewedIsActiveUpcoming = Boolean(viewedSession && activeUpcoming?.id === viewedSession.id);
 
   const viewedStats = useMemo(() => {
     if (!viewedSession) return {passed: 0, failed: 0, pending: 0, planned: 0};
@@ -316,7 +337,7 @@ export function SessionsScreen({
                 }}
               >
                 {s.name}
-                {s.isUpcoming && (
+                {s.id === activeUpcoming?.id && (
                   <span
                     className="w-1.5 h-1.5 rounded-full"
                     style={{
@@ -331,7 +352,16 @@ export function SessionsScreen({
             type="button"
             onClick={() => {
               triggerHaptic('tap');
-              setNewSessionUpcoming(!state.sessions.some((s) => s.isUpcoming));
+              const shouldDefaultUpcoming = !activeUpcoming;
+              setNewSessionUpcoming(shouldDefaultUpcoming);
+              if (shouldDefaultUpcoming && suggestedUpcoming[0]) {
+                setNewSessionName(suggestedUpcoming[0].name);
+                setNewSessionDate(suggestedUpcoming[0].startDate);
+              } else {
+                setNewSessionName('');
+                setNewSessionDate(todayISO());
+              }
+              setNewSessionEndDate('');
               setNewSessionOpen(true);
             }}
             className="h-9 px-3.5 rounded-full text-[12px] font-semibold shrink-0 flex items-center gap-1 press-scale"
@@ -355,7 +385,12 @@ export function SessionsScreen({
           actionLabel="Add exam session"
           actionIcon={<Plus className="w-4 h-4" />}
           onAction={() => {
-            setNewSessionUpcoming(!state.sessions.some((s) => s.isUpcoming));
+            const shouldDefaultUpcoming = !activeUpcoming;
+            setNewSessionUpcoming(shouldDefaultUpcoming);
+            if (shouldDefaultUpcoming && suggestedUpcoming[0]) {
+              setNewSessionName(suggestedUpcoming[0].name);
+              setNewSessionDate(suggestedUpcoming[0].startDate);
+            }
             setNewSessionOpen(true);
           }}
         />
@@ -367,10 +402,10 @@ export function SessionsScreen({
           <div
             className="rounded-[28px] p-5 space-y-3.5"
             style={{
-              backgroundColor: viewedSession.isUpcoming
+              backgroundColor: viewedIsActiveUpcoming
                 ? 'var(--m3-primary-container)'
                 : 'var(--m3-surface-container-low)',
-              color: viewedSession.isUpcoming
+              color: viewedIsActiveUpcoming
                 ? 'var(--m3-on-primary-container)'
                 : 'var(--m3-on-surface)',
             }}
@@ -378,7 +413,11 @@ export function SessionsScreen({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-[11px] font-semibold opacity-75">
-                  {viewedSession.isUpcoming ? 'Active upcoming session' : 'Logged session'}
+                  {viewedIsActiveUpcoming
+                    ? 'Active upcoming session · synced with Journey'
+                    : viewedCanActivate
+                    ? 'Future sitting'
+                    : 'Past sitting'}
                 </p>
                 <h2 className="text-[22px] font-bold font-display leading-tight">
                   {viewedSession.name}
@@ -389,33 +428,46 @@ export function SessionsScreen({
                 onClick={() => setPickingSessionDateId(viewedSession.id)}
                 className="h-8 px-3 rounded-full text-[11px] font-semibold flex items-center gap-1 press-scale shrink-0 tabular-nums-expressive"
                 style={{
-                  backgroundColor: viewedSession.isUpcoming
-                    ? 'rgba(255,255,255,0.42)'
+                  backgroundColor: viewedIsActiveUpcoming
+                    ? 'color-mix(in srgb, var(--m3-surface-container-lowest) 62%, var(--m3-primary-container))'
                     : 'var(--m3-surface-container-high)',
+                  color: 'var(--m3-on-surface)',
                 }}
               >
                 <Calendar className="w-3.5 h-3.5" />
-                {formatDisplayDate(viewedSession.startDate)}
+                {isUnknownSessionLabel(viewedSession.name)
+                  ? 'Date unknown'
+                  : formatDisplayDate(viewedSession.startDate)}
               </button>
             </div>
 
-            {viewedSession.isUpcoming && countdown ? (
-              <div className="flex items-baseline gap-3 tabular-nums-expressive">
-                <div>
-                  <span className="text-[32px] font-extrabold leading-none font-display">
-                    {countdown.days}
+            {viewedIsActiveUpcoming && countdown ? (
+              countdown.isToday ? (
+                <div className="flex items-center gap-2">
+                  <span className="text-[28px] font-extrabold leading-none font-display">
+                    Exam day
                   </span>
-                  <span className="text-[12px] font-semibold ml-1 opacity-75">days</span>
                 </div>
-                <div>
-                  <span className="text-[20px] font-bold leading-none">{countdown.hours}</span>
-                  <span className="text-[11px] font-semibold ml-0.5 opacity-75">h</span>
+              ) : (
+                <div className="flex items-baseline gap-3 tabular-nums-expressive">
+                  <div>
+                    <span className="text-[32px] font-extrabold leading-none font-display">
+                      {countdown.days}
+                    </span>
+                    <span className="text-[12px] font-semibold ml-1 opacity-75">
+                      {countdown.days === 1 ? 'day' : 'days'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[20px] font-bold leading-none">{countdown.hours}</span>
+                    <span className="text-[11px] font-semibold ml-0.5 opacity-75">h</span>
+                  </div>
+                  <div>
+                    <span className="text-[20px] font-bold leading-none">{countdown.minutes}</span>
+                    <span className="text-[11px] font-semibold ml-0.5 opacity-75">m</span>
+                  </div>
                 </div>
-                <div>
-                  <span className="text-[20px] font-bold leading-none">{countdown.minutes}</span>
-                  <span className="text-[11px] font-semibold ml-0.5 opacity-75">m</span>
-                </div>
-              </div>
+              )
             ) : (
               <div className="grid grid-cols-3 gap-2 text-center tabular-nums-expressive">
                 {[
@@ -459,23 +511,21 @@ export function SessionsScreen({
                   setEditSessionName(viewedSession.name);
                   setEditSessionDate(viewedSession.startDate);
                   setEditSessionEndDate(viewedSession.endDate || '');
-                  setEditSessionUpcoming(viewedSession.isUpcoming);
+                  setEditSessionUpcoming(viewedIsActiveUpcoming);
                 }}
                 className="h-10 px-3.5 rounded-full text-[12px] font-semibold flex items-center gap-1.5 press-scale"
                 style={{
-                  backgroundColor: viewedSession.isUpcoming
-                    ? 'rgba(255,255,255,0.46)'
+                  backgroundColor: viewedIsActiveUpcoming
+                    ? 'color-mix(in srgb, var(--m3-surface-container-lowest) 62%, var(--m3-primary-container))'
                     : 'var(--m3-surface-container-high)',
-                  color: viewedSession.isUpcoming
-                    ? 'var(--m3-on-primary-container)'
-                    : 'var(--m3-on-surface)',
+                  color: 'var(--m3-on-surface)',
                 }}
               >
                 <Pencil className="w-3.5 h-3.5" />
                 Edit session
               </button>
 
-              {!viewedSession.isUpcoming && (
+              {!viewedIsActiveUpcoming && viewedCanActivate && (
                 <button
                   type="button"
                   onClick={() => onSetActiveUpcoming(viewedSession.id)}
@@ -489,6 +539,15 @@ export function SessionsScreen({
                 </button>
               )}
             </div>
+
+            {!viewedIsActiveUpcoming && !viewedCanActivate && (
+              <p
+                className="text-[11px] font-medium pt-0.5"
+                style={{color: 'var(--m3-on-surface-variant)'}}
+              >
+                This sitting has already passed, so it cannot be set as your active upcoming session.
+              </p>
+            )}
           </div>
 
           {/* Interactive Session Paper Cards */}
@@ -660,10 +719,10 @@ export function SessionsScreen({
           ({entry}) => entry.status === 'pending' || entry.status === 'planned'
         ).length;
 
-        const openLogPast = (presetGrade: ICABGrade | 'pending' = 'B') => {
+        const openLogPast = (presetGrade: ICABGrade | 'pending' | '' = '') => {
           triggerHaptic('tap', 10);
           setPastSessionLabel(state.pastPaperSessions[0] || 'Unknown Session');
-          setPastPaperId(ICAB_PAPERS[0].id);
+          setPastPaperId('');
           setPastGradeChoice(presetGrade);
           setPastNoteInput('');
           setPastNotes([]);
@@ -715,7 +774,7 @@ export function SessionsScreen({
             {/* Anytime Log Past Result CTA */}
             <button
               type="button"
-              onClick={() => openLogPast('B')}
+              onClick={() => openLogPast('')}
               className="w-full h-12 rounded-[22px] text-[13px] font-bold flex items-center justify-center gap-2 press-scale shadow-sm"
               style={{
                 backgroundColor: 'var(--m3-primary)',
@@ -928,8 +987,8 @@ export function SessionsScreen({
             onClick={() => {
               triggerHaptic('tap', 10);
               setPastSessionLabel(state.pastPaperSessions[0] || 'Unknown Session');
-              setPastPaperId(ICAB_PAPERS[0].id);
-              setPastGradeChoice('C');
+              setPastPaperId('');
+              setPastGradeChoice('');
               setPastNoteInput('');
               setPastNotes([]);
               setLogPastOpen(true);
@@ -1120,7 +1179,7 @@ export function SessionsScreen({
               const alreadyPickedInThisSession = selectedIds.includes(paper.id);
               // Always allow viewing/removing papers already picked in THIS session;
               // hide papers already passed/completed when picking for upcoming sessions.
-              if (viewedSession?.isUpcoming && st?.isPassed && !alreadyPickedInThisSession) {
+              if (viewedIsActiveUpcoming && st?.isPassed && !alreadyPickedInThisSession) {
                 return false;
               }
               return true;
@@ -1458,120 +1517,201 @@ export function SessionsScreen({
       </PhoneBottomSheet>
 
       {/* Add Session Sheet */}
-      <PhoneBottomSheet
-        open={newSessionOpen}
-        onClose={() => setNewSessionOpen(false)}
-        title="Add exam session"
-        footer={
-          <>
-            <button
-              type="button"
-              onClick={() => setNewSessionOpen(false)}
-              className="px-4 py-2 text-sm font-medium rounded-full"
-              style={{color: 'var(--m3-primary)'}}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={!newSessionName.trim()}
-              onClick={() => {
-                if (newSessionName.trim()) {
-                  const id = onAddSession(
-                    newSessionName.trim(),
-                    newSessionDate,
-                    newSessionUpcoming,
-                    {
-                      endDate: newSessionUpcoming ? undefined : newSessionEndDate || undefined,
-                    }
-                  );
-                  setSelectedSessionId(id);
-                  setNewSessionName('');
-                  setNewSessionEndDate('');
-                  setNewSessionOpen(false);
+      {(() => {
+        const newCanBeUpcoming = canBeActiveUpcomingSession(
+          {
+            name: newSessionName.trim() || 'Upcoming',
+            startDate: newSessionDate,
+            endDate: newSessionUpcoming ? undefined : newSessionEndDate || undefined,
+          },
+          now
+        );
+        const newDuplicate =
+          Boolean(newSessionName.trim()) &&
+          state.sessions.some(
+            (s) => s.name.toLowerCase() === newSessionName.trim().toLowerCase()
+          );
+        const effectiveNewUpcoming = newSessionUpcoming && newCanBeUpcoming;
+        return (
+          <PhoneBottomSheet
+            open={newSessionOpen}
+            onClose={() => setNewSessionOpen(false)}
+            title="Add exam session"
+            subtitle="Syncs across Journey, Sessions, and Home Widgets"
+            footer={
+              <>
+                <button
+                  type="button"
+                  onClick={() => setNewSessionOpen(false)}
+                  className="px-4 py-2 text-sm font-medium rounded-full"
+                  style={{color: 'var(--m3-primary)'}}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={!newSessionName.trim() || newDuplicate}
+                  onClick={() => {
+                    if (!newSessionName.trim() || newDuplicate) return;
+                    const id = onAddSession(
+                      newSessionName.trim(),
+                      newSessionDate,
+                      effectiveNewUpcoming,
+                      {
+                        endDate: effectiveNewUpcoming ? undefined : newSessionEndDate || undefined,
+                      }
+                    );
+                    setSelectedSessionId(id);
+                    setNewSessionName('');
+                    setNewSessionEndDate('');
+                    setNewSessionOpen(false);
+                  }}
+                  className="px-5 py-2 text-sm font-semibold rounded-full press-scale disabled:opacity-45"
+                  style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
+                >
+                  Add session
+                </button>
+              </>
+            }
+          >
+            <div className="space-y-3 py-1">
+              {suggestedUpcoming.length > 0 && (
+                <div className="space-y-1.5">
+                  <div
+                    className="text-[11px] font-semibold px-1"
+                    style={{color: 'var(--m3-on-surface-variant)'}}
+                  >
+                    Upcoming presets (or enter any custom sitting)
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {suggestedUpcoming.map((preset) => {
+                      const active =
+                        newSessionName.trim().toLowerCase() === preset.name.toLowerCase();
+                      return (
+                        <button
+                          key={preset.name}
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('tap', 8);
+                            setNewSessionName(preset.name);
+                            setNewSessionDate(preset.startDate);
+                            setNewSessionEndDate('');
+                            setNewSessionUpcoming(true);
+                          }}
+                          className="h-8 px-3 rounded-full text-[11.5px] font-bold press-scale"
+                          style={{
+                            backgroundColor: active
+                              ? 'var(--m3-primary)'
+                              : 'var(--m3-surface-container-highest)',
+                            color: active ? 'var(--m3-on-primary)' : 'var(--m3-on-surface)',
+                          }}
+                        >
+                          {preset.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <input
+                type="text"
+                value={newSessionName}
+                onChange={(e) => setNewSessionName(e.target.value)}
+                placeholder="Session name (e.g., May 2027 or Nov 2028)"
+                className="w-full h-11 px-4 rounded-[18px] text-[13.5px] outline-none"
+                style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+              />
+              {newDuplicate && (
+                <p className="text-[11.5px] font-semibold px-1" style={{color: 'var(--m3-error)'}}>
+                  A session named “{newSessionName.trim()}” already exists. Switch to it from the top bar.
+                </p>
+              )}
+              <div
+                className={
+                  effectiveNewUpcoming ? 'grid grid-cols-1 gap-2.5' : 'grid grid-cols-2 gap-2.5'
                 }
-              }}
-              className="px-5 py-2 text-sm font-semibold rounded-full press-scale disabled:opacity-45"
-              style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
-            >
-              Add session
-            </button>
-          </>
-        }
-      >
-        <div className="space-y-3 py-1">
-          <input
-            type="text"
-            value={newSessionName}
-            onChange={(e) => setNewSessionName(e.target.value)}
-            placeholder="Session name (e.g., May 2027)"
-            className="w-full h-11 px-4 rounded-[18px] text-[13.5px] outline-none"
-            style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
-          />
-          <div className={newSessionUpcoming ? 'grid grid-cols-1 gap-2.5' : 'grid grid-cols-2 gap-2.5'}>
-            <button
-              type="button"
-              onClick={() => setPickingNewSessionField('start')}
-              className="text-left p-3.5 rounded-[20px] press-scale"
-              style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
-            >
-              <span className="text-[10.5px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
-                Session start
-              </span>
-              <span className="text-[13px] font-bold tabular-nums-expressive">
-                {formatDisplayDate(newSessionDate)}
-              </span>
-            </button>
-            {!newSessionUpcoming && (
+              >
+                <button
+                  type="button"
+                  onClick={() => setPickingNewSessionField('start')}
+                  className="text-left p-3.5 rounded-[20px] press-scale"
+                  style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+                >
+                  <span
+                    className="text-[10.5px] block"
+                    style={{color: 'var(--m3-on-surface-variant)'}}
+                  >
+                    Session start
+                  </span>
+                  <span className="text-[13px] font-bold tabular-nums-expressive">
+                    {formatDisplayDate(newSessionDate)}
+                  </span>
+                </button>
+                {!effectiveNewUpcoming && (
+                  <button
+                    type="button"
+                    onClick={() => setPickingNewSessionField('end')}
+                    className="text-left p-3.5 rounded-[20px] press-scale"
+                    style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+                  >
+                    <span
+                      className="text-[10.5px] block"
+                      style={{color: 'var(--m3-on-surface-variant)'}}
+                    >
+                      Session end
+                    </span>
+                    <span className="text-[13px] font-bold tabular-nums-expressive">
+                      {newSessionEndDate ? formatDisplayDate(newSessionEndDate) : 'Optional'}
+                    </span>
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
-                onClick={() => setPickingNewSessionField('end')}
-                className="text-left p-3.5 rounded-[20px] press-scale"
-                style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+                disabled={!newCanBeUpcoming}
+                onClick={() => {
+                  if (!newCanBeUpcoming) {
+                    triggerHaptic('reject', 14);
+                    return;
+                  }
+                  triggerHaptic('tap', 8);
+                  setNewSessionUpcoming((v) => !v);
+                }}
+                className="w-full p-3.5 rounded-[20px] flex items-center justify-between gap-2 text-left press-scale disabled:opacity-55"
+                style={{
+                  backgroundColor: effectiveNewUpcoming
+                    ? 'var(--m3-primary-container)'
+                    : 'var(--m3-surface-container-highest)',
+                  color: effectiveNewUpcoming
+                    ? 'var(--m3-on-primary-container)'
+                    : 'var(--m3-on-surface)',
+                }}
               >
-                <span className="text-[10.5px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
-                  Session end
-                </span>
-                <span className="text-[13px] font-bold tabular-nums-expressive">
-                  {newSessionEndDate ? formatDisplayDate(newSessionEndDate) : 'Optional'}
+                <div>
+                  <div className="text-[13px] font-bold">Set as active upcoming</div>
+                  <div className="text-[11px] opacity-80">
+                    {newCanBeUpcoming
+                      ? 'Shows live countdown on Journey & Widgets'
+                      : 'Unavailable because this date has already passed'}
+                  </div>
+                </div>
+                <span
+                  className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: effectiveNewUpcoming
+                      ? 'var(--m3-primary)'
+                      : 'var(--m3-surface-container-lowest)',
+                    color: effectiveNewUpcoming ? 'var(--m3-on-primary)' : 'transparent',
+                  }}
+                >
+                  <Check className="w-3.5 h-3.5 stroke-[2.8]" />
                 </span>
               </button>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('tap', 8);
-              setNewSessionUpcoming((v) => !v);
-            }}
-            className="w-full p-3.5 rounded-[20px] flex items-center justify-between gap-2 text-left press-scale"
-            style={{
-              backgroundColor: newSessionUpcoming
-                ? 'var(--m3-primary-container)'
-                : 'var(--m3-surface-container-highest)',
-              color: newSessionUpcoming
-                ? 'var(--m3-on-primary-container)'
-                : 'var(--m3-on-surface)',
-            }}
-          >
-            <div>
-              <div className="text-[13px] font-bold">Set as active upcoming</div>
-              <div className="text-[11px] opacity-80">Shows live countdown on Journey</div>
             </div>
-            <span
-              className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
-              style={{
-                backgroundColor: newSessionUpcoming
-                  ? 'var(--m3-primary)'
-                  : 'var(--m3-surface-container-lowest)',
-                color: newSessionUpcoming ? 'var(--m3-on-primary)' : 'transparent',
-              }}
-            >
-              <Check className="w-3.5 h-3.5 stroke-[2.8]" />
-            </span>
-          </button>
-        </div>
-      </PhoneBottomSheet>
+          </PhoneBottomSheet>
+        );
+      })()}
 
       {/* M3 Expressive Date Pickers */}
       <M3DatePickerSheet
@@ -1606,7 +1746,12 @@ export function SessionsScreen({
         onClose={() => setPickingNewSessionField(null)}
         title="New session start date"
         value={newSessionDate}
-        onConfirm={(iso) => setNewSessionDate(iso)}
+        onConfirm={(iso) => {
+          setNewSessionDate(iso);
+          if (!canBeActiveUpcomingSession({name: newSessionName || 'Upcoming', startDate: iso}, now)) {
+            setNewSessionUpcoming(false);
+          }
+        }}
       />
       <M3DatePickerSheet
         open={pickingNewSessionField === 'end'}
@@ -1618,116 +1763,148 @@ export function SessionsScreen({
       />
 
       {/* Edit Existing Session Sheet (rename + start/end dates + active upcoming) */}
-      <PhoneBottomSheet
-        open={Boolean(editingSessionId)}
-        onClose={() => setEditingSessionId(null)}
-        title="Edit exam session"
-        subtitle="Changes sync across Journey, Study, and Widgets"
-        footer={
-          <>
-            <button
-              type="button"
-              onClick={() => setEditingSessionId(null)}
-              className="px-4 py-2 text-sm font-medium rounded-full"
-              style={{color: 'var(--m3-primary)'}}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={!editSessionName.trim()}
-              onClick={() => {
-                if (editingSessionId && editSessionName.trim()) {
-                  onUpdateSession(editingSessionId, {
-                    name: editSessionName.trim(),
-                    startDate: editSessionDate,
-                    endDate: editSessionUpcoming ? '' : editSessionEndDate,
-                    isUpcoming: editSessionUpcoming,
-                  });
-                  setEditingSessionId(null);
+      {(() => {
+        const editCanBeUpcoming = canBeActiveUpcomingSession(
+          {
+            name: editSessionName.trim() || 'Upcoming',
+            startDate: editSessionDate,
+            endDate: editSessionUpcoming ? undefined : editSessionEndDate || undefined,
+          },
+          now
+        );
+        const effectiveEditUpcoming = editSessionUpcoming && editCanBeUpcoming;
+        return (
+          <PhoneBottomSheet
+            open={Boolean(editingSessionId)}
+            onClose={() => setEditingSessionId(null)}
+            title="Edit exam session"
+            subtitle="Changes sync across Journey, Study, and Widgets"
+            footer={
+              <>
+                <button
+                  type="button"
+                  onClick={() => setEditingSessionId(null)}
+                  className="px-4 py-2 text-sm font-medium rounded-full"
+                  style={{color: 'var(--m3-primary)'}}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={!editSessionName.trim()}
+                  onClick={() => {
+                    if (editingSessionId && editSessionName.trim()) {
+                      onUpdateSession(editingSessionId, {
+                        name: editSessionName.trim(),
+                        startDate: editSessionDate,
+                        endDate: effectiveEditUpcoming ? '' : editSessionEndDate,
+                        isUpcoming: effectiveEditUpcoming,
+                      });
+                      setEditingSessionId(null);
+                    }
+                  }}
+                  className="px-5 py-2 text-sm font-semibold rounded-full press-scale disabled:opacity-45"
+                  style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
+                >
+                  Save changes
+                </button>
+              </>
+            }
+          >
+            <div className="space-y-3 py-1">
+              <input
+                type="text"
+                value={editSessionName}
+                onChange={(e) => setEditSessionName(e.target.value)}
+                placeholder="Session name (e.g., May 2027)"
+                className="w-full h-11 px-4 rounded-[18px] text-[13.5px] outline-none"
+                style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+              />
+              <div
+                className={
+                  effectiveEditUpcoming ? 'grid grid-cols-1 gap-2.5' : 'grid grid-cols-2 gap-2.5'
                 }
-              }}
-              className="px-5 py-2 text-sm font-semibold rounded-full press-scale disabled:opacity-45"
-              style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
-            >
-              Save changes
-            </button>
-          </>
-        }
-      >
-        <div className="space-y-3 py-1">
-          <input
-            type="text"
-            value={editSessionName}
-            onChange={(e) => setEditSessionName(e.target.value)}
-            placeholder="Session name (e.g., May 2027)"
-            className="w-full h-11 px-4 rounded-[18px] text-[13.5px] outline-none"
-            style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
-          />
-          <div className={editSessionUpcoming ? 'grid grid-cols-1 gap-2.5' : 'grid grid-cols-2 gap-2.5'}>
-            <button
-              type="button"
-              onClick={() => setPickingEditSessionField('start')}
-              className="text-left p-3.5 rounded-[20px] press-scale"
-              style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
-            >
-              <span className="text-[10.5px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
-                Session start
-              </span>
-              <span className="text-[13px] font-bold tabular-nums-expressive">
-                {formatDisplayDate(editSessionDate)}
-              </span>
-            </button>
-            {!editSessionUpcoming && (
+              >
+                <button
+                  type="button"
+                  onClick={() => setPickingEditSessionField('start')}
+                  className="text-left p-3.5 rounded-[20px] press-scale"
+                  style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+                >
+                  <span
+                    className="text-[10.5px] block"
+                    style={{color: 'var(--m3-on-surface-variant)'}}
+                  >
+                    Session start
+                  </span>
+                  <span className="text-[13px] font-bold tabular-nums-expressive">
+                    {formatDisplayDate(editSessionDate)}
+                  </span>
+                </button>
+                {!effectiveEditUpcoming && (
+                  <button
+                    type="button"
+                    onClick={() => setPickingEditSessionField('end')}
+                    className="text-left p-3.5 rounded-[20px] press-scale"
+                    style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+                  >
+                    <span
+                      className="text-[10.5px] block"
+                      style={{color: 'var(--m3-on-surface-variant)'}}
+                    >
+                      Session end
+                    </span>
+                    <span className="text-[13px] font-bold tabular-nums-expressive">
+                      {editSessionEndDate ? formatDisplayDate(editSessionEndDate) : 'Optional'}
+                    </span>
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
-                onClick={() => setPickingEditSessionField('end')}
-                className="text-left p-3.5 rounded-[20px] press-scale"
-                style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+                disabled={!editCanBeUpcoming}
+                onClick={() => {
+                  if (!editCanBeUpcoming) {
+                    triggerHaptic('reject', 14);
+                    return;
+                  }
+                  triggerHaptic('tap', 8);
+                  setEditSessionUpcoming((v) => !v);
+                }}
+                className="w-full p-3.5 rounded-[20px] flex items-center justify-between gap-2 text-left press-scale disabled:opacity-55"
+                style={{
+                  backgroundColor: effectiveEditUpcoming
+                    ? 'var(--m3-primary-container)'
+                    : 'var(--m3-surface-container-highest)',
+                  color: effectiveEditUpcoming
+                    ? 'var(--m3-on-primary-container)'
+                    : 'var(--m3-on-surface)',
+                }}
               >
-                <span className="text-[10.5px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
-                  Session end
-                </span>
-                <span className="text-[13px] font-bold tabular-nums-expressive">
-                  {editSessionEndDate ? formatDisplayDate(editSessionEndDate) : 'Optional'}
+                <div>
+                  <div className="text-[13px] font-bold">Active upcoming session</div>
+                  <div className="text-[11px] opacity-80">
+                    {editCanBeUpcoming
+                      ? 'Shows live countdown on Journey & Widgets'
+                      : 'Past sessions cannot be set as active upcoming'}
+                  </div>
+                </div>
+                <span
+                  className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: effectiveEditUpcoming
+                      ? 'var(--m3-primary)'
+                      : 'var(--m3-surface-container-lowest)',
+                    color: effectiveEditUpcoming ? 'var(--m3-on-primary)' : 'transparent',
+                  }}
+                >
+                  <Check className="w-3.5 h-3.5 stroke-[2.8]" />
                 </span>
               </button>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('tap', 8);
-              setEditSessionUpcoming((v) => !v);
-            }}
-            className="w-full p-3.5 rounded-[20px] flex items-center justify-between gap-2 text-left press-scale"
-            style={{
-              backgroundColor: editSessionUpcoming
-                ? 'var(--m3-primary-container)'
-                : 'var(--m3-surface-container-highest)',
-              color: editSessionUpcoming
-                ? 'var(--m3-on-primary-container)'
-                : 'var(--m3-on-surface)',
-            }}
-          >
-            <div>
-              <div className="text-[13px] font-bold">Active upcoming session</div>
-              <div className="text-[11px] opacity-80">Shows live countdown on Journey</div>
             </div>
-            <span
-              className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
-              style={{
-                backgroundColor: editSessionUpcoming
-                  ? 'var(--m3-primary)'
-                  : 'var(--m3-surface-container-lowest)',
-                color: editSessionUpcoming ? 'var(--m3-on-primary)' : 'transparent',
-              }}
-            >
-              <Check className="w-3.5 h-3.5 stroke-[2.8]" />
-            </span>
-          </button>
-        </div>
-      </PhoneBottomSheet>
+          </PhoneBottomSheet>
+        );
+      })()}
 
       <M3DatePickerSheet
         open={pickingEditSessionField === 'start'}
@@ -1741,6 +1918,9 @@ export function SessionsScreen({
             setEditSessionName((prev) => prev.replace(oldYear, newYear));
           }
           setEditSessionDate(iso);
+          if (!canBeActiveUpcomingSession({name: editSessionName || 'Upcoming', startDate: iso}, now)) {
+            setEditSessionUpcoming(false);
+          }
         }}
       />
       <M3DatePickerSheet
@@ -1791,7 +1971,9 @@ export function SessionsScreen({
       {/* Anytime Log Past Result / Failed Attempt Sheet */}
       {(() => {
         const isFailureGrade =
-          pastGradeChoice !== 'pending' && Boolean(GRADE_DEFS[pastGradeChoice]?.goesToHallOfShame);
+          pastGradeChoice !== '' &&
+          pastGradeChoice !== 'pending' &&
+          Boolean(GRADE_DEFS[pastGradeChoice]?.goesToHallOfShame);
         const pastSessionOptions: M3SelectOption[] = (() => {
           const unique = Array.from(
             new Set([
@@ -1805,7 +1987,7 @@ export function SessionsScreen({
         const pastPaperOptions: M3SelectOption[] = ICAB_PAPERS.map((p) => ({
           value: p.id,
           label: p.name,
-          subtitle: `${p.level} Level`,
+          subtitle: `${p.level} Level${statuses[p.id]?.isPassed ? ' · Passed' : ''}`,
         }));
         const pastGradeOptions: M3SelectOption<string>[] = [
           ...GRADE_ORDER.map((g) => ({
@@ -1835,28 +2017,15 @@ export function SessionsScreen({
           },
         ];
 
-        const inferSessionIso = (name: string): string => {
-          const lower = name.toLowerCase();
-          if (lower.includes('unknown')) return '2020-01-01';
-          const yMatch = name.match(/(20\d{2})/);
-          const year = yMatch ? yMatch[1] : String(new Date().getFullYear());
-          const monthMap: [string, string][] = [
-            ['jan', '01'], ['feb', '02'], ['mar', '03'], ['apr', '04'],
-            ['may', '05'], ['jun', '06'], ['jul', '07'], ['aug', '08'],
-            ['sep', '09'], ['oct', '10'], ['nov', '11'], ['dec', '12'],
-          ];
-          const found = monthMap.find(([m]) => lower.includes(m));
-          return `${year}-${found ? found[1] : '06'}-01`;
-        };
-
         const handleSavePastResult = () => {
+          if (!pastPaperId || !pastGradeChoice) return;
           const sessionName = pastSessionLabel.trim() || 'Unknown Session';
           const existing = state.sessions.find(
             (s) => s.name.toLowerCase() === sessionName.toLowerCase()
           );
           const sessionId = existing
             ? existing.id
-            : onAddSession(sessionName, inferSessionIso(sessionName), false);
+            : onAddSession(sessionName, inferSessionStartDateFromName(sessionName), false);
 
           const pendingNote = pastNoteInput.trim();
           const finalNotes = isFailureGrade
@@ -1897,8 +2066,9 @@ export function SessionsScreen({
                   </button>
                   <button
                     type="button"
+                    disabled={!pastPaperId || !pastGradeChoice}
                     onClick={handleSavePastResult}
-                    className="px-5 py-2 text-sm font-bold rounded-full press-scale"
+                    className="px-5 py-2 text-sm font-bold rounded-full press-scale disabled:opacity-45"
                     style={{
                       backgroundColor: isFailureGrade ? 'var(--m3-error)' : 'var(--m3-primary)',
                       color: isFailureGrade ? 'var(--m3-on-error)' : 'var(--m3-on-primary)',
@@ -1916,14 +2086,16 @@ export function SessionsScreen({
                   onClick={() => setPastPicker('session')}
                 />
                 <M3PickerField
-                  label="Paper"
+                  label="Paper (required)"
                   value={PAPER_BY_ID[pastPaperId]?.name || 'Select paper'}
                   onClick={() => setPastPicker('paper')}
                 />
                 <M3PickerField
-                  label="Result / grade"
+                  label="Result / grade (required)"
                   value={
-                    pastGradeChoice === 'pending'
+                    pastGradeChoice === ''
+                      ? 'Select grade'
+                      : pastGradeChoice === 'pending'
                       ? 'Result pending'
                       : formatGradeFull(pastGradeChoice)
                   }

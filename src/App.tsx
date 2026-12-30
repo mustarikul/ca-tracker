@@ -14,6 +14,7 @@ import {
   UpdateModalPhase,
   UpdatePromptModal,
 } from './components/m3/UpdatePromptModal';
+import {COLOR_THEME_BY_ID, WidgetThemeTokens} from './data/colorThemes';
 import {GRADE_DEFS, ICAB_PAPERS, PAPER_BY_ID} from './data/icabCurriculum';
 import {useTrackerStore} from './store/useTrackerStore';
 import {AppTab, PaperLevel} from './types/icab';
@@ -25,6 +26,7 @@ import {
   computePaperStatuses,
   formatDisplayDate,
   formatShortDate,
+  getActiveUpcomingSession,
   getUpcomingSessionCountdown,
   todayISO,
 } from './utils/calculations';
@@ -286,7 +288,7 @@ export default function App() {
     const statusText =
       art.status === 'completed' ? 'Completed' : `${Math.round(art.progressPct)}% elapsed`;
 
-    const upcoming = store.state.sessions.find((s) => s.isUpcoming);
+    const upcoming = getActiveUpcomingSession(store.state.sessions, now);
     const countdown = upcoming ? getUpcomingSessionCountdown(upcoming.startDate, now) : null;
 
     const shiftISO = (base: string, delta: number) => {
@@ -351,13 +353,73 @@ export default function App() {
       0
     );
 
+    const themeDef = COLOR_THEME_BY_ID[store.state.colorPalette] || COLOR_THEME_BY_ID.ca;
+    let lightTokens: WidgetThemeTokens = {...themeDef.light};
+    let darkTokens: WidgetThemeTokens = {...themeDef.dark};
+
+    if (store.state.colorPalette === 'system' && window.CATrackerBridge?.getDynamicColorsJson) {
+      try {
+        const rawDyn = window.CATrackerBridge.getDynamicColorsJson();
+        if (rawDyn) {
+          const parsed = JSON.parse(rawDyn) as {
+            light?: Record<string, string>;
+            dark?: Record<string, string>;
+          };
+          const mapVars = (
+            base: WidgetThemeTokens,
+            vars?: Record<string, string>
+          ): WidgetThemeTokens => {
+            if (!vars) return base;
+            return {
+              ...base,
+              bgPrimary: vars['--m3-primary-container'] || base.bgPrimary,
+              onPrimary: vars['--m3-on-primary-container'] || base.onPrimary,
+              onPrimaryMuted: vars['--m3-primary'] || base.onPrimaryMuted,
+              bgSurface: vars['--m3-surface-container-low'] || base.bgSurface,
+              surfaceHigh: vars['--m3-surface-container-high'] || base.surfaceHigh,
+              onSurface: vars['--m3-on-surface'] || base.onSurface,
+              onSurfaceMuted: vars['--m3-on-surface-variant'] || base.onSurfaceMuted,
+              bgSecondary: vars['--m3-secondary-container'] || base.bgSecondary,
+              onSecondary: vars['--m3-on-secondary-container'] || base.onSecondary,
+              bgTertiary: vars['--m3-tertiary-container'] || base.bgTertiary,
+              onTertiary: vars['--m3-on-tertiary-container'] || base.onTertiary,
+              accent: vars['--m3-primary'] || base.accent,
+              onAccent: vars['--m3-on-primary'] || base.onAccent,
+              track: vars['--m3-surface-container-highest'] || base.track,
+            };
+          };
+          lightTokens = mapVars(lightTokens, parsed.light);
+          darkTokens = mapVars(darkTokens, parsed.dark);
+        }
+      } catch {
+        // Fallback to curated system tokens
+      }
+    }
+
+    const prefersDark =
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const isDark =
+      store.state.themeMode === 'dark' || (store.state.themeMode === 'system' && prefersDark);
+
     try {
       if (syncAll) {
         syncAll(
           JSON.stringify({
+            theme: {
+              palette: store.state.colorPalette,
+              mode: store.state.themeMode,
+              isDark,
+              light: lightTokens,
+              dark: darkTokens,
+            },
             articleship: {
               firm: store.state.articleship.firmName || 'ICAB Training Period',
               dates,
+              startDateIso: store.state.articleship.startDate || '',
+              endDateIso: store.state.articleship.endDate || '',
+              confirmedComplete: Boolean(store.state.articleship.confirmedComplete),
               daysValue: daysVal,
               daysLabel,
               progressPct: art.progressPct,
@@ -369,11 +431,13 @@ export default function App() {
               hasSession: Boolean(upcoming),
               name: upcoming?.name || 'No sitting scheduled',
               dateLabel: upcoming?.startDate ? formatShortDate(upcoming.startDate) : 'Date TBA',
+              startDateIso: upcoming?.startDate || '',
               daysLeft: countdown ? countdown.days : 0,
               ended: Boolean(countdown?.isPast),
               targetCount: upcoming?.entries.length || 0,
             },
             rhythm: {
+              todayIso: todayStr,
               todayMins: minsByDate.get(todayStr) || 0,
               weekMins,
               streak,
@@ -408,7 +472,13 @@ export default function App() {
     } catch {
       // ignore bridge errors on non-native environments
     }
-  }, [store.state.articleship, store.state.sessions, store.state.studyLogs]);
+  }, [
+    store.state.articleship,
+    store.state.sessions,
+    store.state.studyLogs,
+    store.state.themeMode,
+    store.state.colorPalette,
+  ]);
 
   const handleOpenPapersLevel = (level: PaperLevel) => {
     setPapersLevel(level);
@@ -458,6 +528,7 @@ export default function App() {
           onCreateUpcomingSession={(name, startDate) => {
             store.addExamSession(name, startDate, true);
           }}
+          onSetActiveUpcoming={store.setActiveUpcomingSession}
           onOpenSessionsResults={() => {
             setSessionsInitialTab('results');
             navigateTab('sessions');
@@ -478,7 +549,7 @@ export default function App() {
           onStartRevisionRound={(paperId) => store.startRevisionRound(paperId)}
           onDeleteRevisionRound={store.deleteRevisionRound}
           onAddPastPaperSession={store.addPastPaperSession}
-          onRemovePastPaperSession={store.removePastPaperSession}
+          onRemovePastPaperSession={(label) => store.deleteUniversalSession(label, true)}
           onAddAdditionalMaterial={store.addAdditionalMaterial}
           onToggleAdditionalMaterial={store.toggleAdditionalMaterial}
           onDeleteAdditionalMaterial={store.deleteAdditionalMaterial}
@@ -496,8 +567,8 @@ export default function App() {
           onUpdateSession={store.updateExamSession}
           onUpsertEntry={store.upsertSessionEntry}
           onRemoveEntry={store.removeSessionEntry}
-          onAddSession={(name, startDate, isUpcoming) =>
-            store.addExamSession(name, startDate, Boolean(isUpcoming))
+          onAddSession={(name, startDate, isUpcoming, extras) =>
+            store.addExamSession(name, startDate, Boolean(isUpcoming), extras)
           }
           onAddSessionLabel={store.addPastPaperSession}
           onSetActiveUpcoming={store.setActiveUpcomingSession}
@@ -534,6 +605,9 @@ export default function App() {
           onSetTheme={store.setThemeMode}
           onSetColorPalette={store.setColorPalette}
           onUpdateReleaseConfig={store.updateReleaseConfig}
+          onAddExamSession={store.addExamSession}
+          onDeleteExamSession={store.deleteExamSession}
+          onSetActiveUpcoming={store.setActiveUpcomingSession}
           onAddSessionLabel={store.addPastPaperSession}
           onRenameSessionLabel={store.renamePastPaperSession}
           onReorderSessionLabel={store.reorderPastPaperSession}

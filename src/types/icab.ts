@@ -8,7 +8,14 @@ export type SessionEntryStatus = 'planned' | 'pending' | 'graded';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
-export type ColorPalette = 'ca' | 'system';
+export type ColorPalette =
+  | 'ca'
+  | 'system'
+  | 'iris'
+  | 'ocean'
+  | 'forest'
+  | 'terracotta'
+  | 'berry';
 
 export type AppTab = 'journey' | 'papers' | 'sessions' | 'study' | 'settings';
 
@@ -169,6 +176,8 @@ export interface FocusTimerState {
   chapterNo?: number;
   chapterPart?: ChapterPart;
   pastPaperSession?: string;
+  /** Revision round captured when this focus session started (0 = Base) */
+  startedRoundNo?: number;
   /** Objective checklist items selected for this focus session */
   objectives: StudyObjectiveItem[];
   note: string;
@@ -200,14 +209,33 @@ export interface VerificationChecklistState {
   stepsDone: string[];
 }
 
+export type PastPaperArchiveSource = 'builtin' | 'sitting' | 'custom';
+
+export interface PastPaperArchiveItem {
+  label: string;
+  source: PastPaperArchiveSource;
+  sessionId?: string;
+}
+
+export interface SessionReferenceCounts {
+  solvedPastPapers: number;
+  studyLogs: number;
+  examEntries: number;
+  total: number;
+}
+
 export interface TrackerState {
   schemaVersion: number;
   articleship: ArticleshipState;
-  /** Editable newest-first list of past paper sessions */
+  /** Derived newest-first past paper archive pool (synced from past sittings + built-in + customPastPaperLabels) */
   pastPaperSessions: string[];
+  /** User-added past paper archive/mock labels not tied to a built-in entry or ExamSessionRecord */
+  customPastPaperLabels: string[];
+  /** Optional user-defined display order for the past paper archive checklist */
+  pastPaperArchiveOrder?: string[];
   /** Per-paper preparation checklists and targets */
   paperPrep: Record<string, PaperPrepState>;
-  /** Logged exam sessions */
+  /** Single source of truth for actual exam sittings (past, today, and upcoming) */
   sessions: ExamSessionRecord[];
   /** Study session entries */
   studyLogs: StudyLogEntry[];

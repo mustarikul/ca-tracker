@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useState} from 'react';
+import {COLOR_THEME_BY_ID, isValidColorPalette} from '../data/colorThemes';
 import {ICAB_PAPERS, INITIAL_PAST_PAPER_SESSIONS, PAPER_BY_ID} from '../data/icabCurriculum';
 import {
   AdditionalMaterial,
@@ -18,7 +19,16 @@ import {
   ThemeMode,
   TrackerState,
 } from '../types/icab';
-import {parseLocalDate} from '../utils/calculations';
+import {
+  buildPastPaperArchive,
+  canBeActiveUpcomingSession,
+  compareSessionsChronologically,
+  dedupeSessionLabels,
+  hasSessionEnded,
+  inferSessionStartDateFromName,
+  isUnknownSessionLabel,
+  parseLocalDate,
+} from '../utils/calculations';
 
 declare global {
   interface Window {
@@ -100,29 +110,120 @@ export interface OnboardingPassedPaper {
 }
 
 function sessionNameToIsoDate(name: string): string {
-  const lower = name.toLowerCase();
-  if (lower.includes('cannot recall') || lower.includes('earlier') || lower.includes('unknown')) {
-    return '2020-01-01';
-  }
-  const yearMatch = name.match(/(20\d{2})/);
-  const year = yearMatch ? yearMatch[1] : '2025';
-  if (lower.includes('jan')) return `${year}-01-01`;
-  if (lower.includes('feb')) return `${year}-02-01`;
-  if (lower.includes('mar')) return `${year}-03-01`;
-  if (lower.includes('apr')) return `${year}-04-01`;
-  if (lower.includes('may')) return `${year}-05-01`;
-  if (lower.includes('jun')) return `${year}-06-01`;
-  if (lower.includes('jul')) return `${year}-07-01`;
-  if (lower.includes('aug')) return `${year}-08-01`;
-  if (lower.includes('sep')) return `${year}-09-01`;
-  if (lower.includes('oct')) return `${year}-10-01`;
-  if (lower.includes('nov')) return `${year}-11-01`;
-  if (lower.includes('dec')) return `${year}-12-01`;
-  return `${year}-06-01`;
+  return inferSessionStartDateFromName(name, 2025);
 }
 
 const STORAGE_KEY = 'ca_tracker_icab_state_v2';
-export const CURRENT_SCHEMA_VERSION = 3;
+export const CURRENT_SCHEMA_VERSION = 4;
+
+function derivePastPaperSessions(
+  sessions: ExamSessionRecord[],
+  customPastPaperLabels: string[],
+  archiveOrder?: string[],
+  now = new Date()
+): string[] {
+  return buildPastPaperArchive(
+    sessions,
+    customPastPaperLabels,
+    INITIAL_PAST_PAPER_SESSIONS,
+    archiveOrder,
+    now
+  ).map((item) => item.label);
+}
+
+function cascadeRenameLabel(
+  prev: TrackerState,
+  oldLabel: string,
+  newLabel: string
+): Pick<TrackerState, 'paperPrep' | 'studyLogs' | 'focusTimer' | 'customPastPaperLabels' | 'pastPaperArchiveOrder'> {
+  const oldKey = oldLabel.trim().toLowerCase();
+  const nextPrep: Record<string, PaperPrepState> = {};
+  for (const [k, p] of Object.entries(prev.paperPrep)) {
+    nextPrep[k] = {
+      ...p,
+      pastPapers: dedupeSessionLabels(
+        p.pastPapers.map((s) => (s.trim().toLowerCase() === oldKey ? newLabel : s))
+      ),
+      revisionRounds: p.revisionRounds.map((r) => ({
+        ...r,
+        pastPapers: dedupeSessionLabels(
+          r.pastPapers.map((s) => (s.trim().toLowerCase() === oldKey ? newLabel : s))
+        ),
+      })),
+    };
+  }
+  const nextLogs = prev.studyLogs.map((l) =>
+    (l.pastPaperSession || '').trim().toLowerCase() === oldKey
+      ? {...l, pastPaperSession: newLabel}
+      : l
+  );
+  const nextCustom = dedupeSessionLabels(
+    prev.customPastPaperLabels.map((s) => (s.trim().toLowerCase() === oldKey ? newLabel : s))
+  );
+  const nextOrder = prev.pastPaperArchiveOrder
+    ? dedupeSessionLabels(
+        prev.pastPaperArchiveOrder.map((s) => (s.trim().toLowerCase() === oldKey ? newLabel : s))
+      )
+    : undefined;
+  const nextFocusBase =
+    (prev.focusTimer.pastPaperSession || '').trim().toLowerCase() === oldKey
+      ? {...prev.focusTimer, pastPaperSession: newLabel}
+      : prev.focusTimer;
+  return {
+    paperPrep: nextPrep,
+    studyLogs: nextLogs,
+    customPastPaperLabels: nextCustom,
+    pastPaperArchiveOrder: nextOrder,
+    focusTimer: syncFocusMirror(nextFocusBase, prev.focusTimers),
+  };
+}
+
+function stripLabelRefs(
+  prev: TrackerState,
+  label: string
+): Pick<TrackerState, 'paperPrep' | 'studyLogs' | 'focusTimer'> {
+  const key = label.trim().toLowerCase();
+  const nextPrep: Record<string, PaperPrepState> = {};
+  for (const [k, p] of Object.entries(prev.paperPrep)) {
+    nextPrep[k] = {
+      ...p,
+      pastPapers: p.pastPapers.filter((s) => s.trim().toLowerCase() !== key),
+      revisionRounds: p.revisionRounds.map((r) => ({
+        ...r,
+        pastPapers: r.pastPapers.filter((s) => s.trim().toLowerCase() !== key),
+      })),
+    };
+  }
+  const nextLogs = prev.studyLogs.map((l) =>
+    (l.pastPaperSession || '').trim().toLowerCase() === key
+      ? {...l, pastPaperSession: undefined}
+      : l
+  );
+  const nextFocusBase =
+    (prev.focusTimer.pastPaperSession || '').trim().toLowerCase() === key
+      ? {...prev.focusTimer, pastPaperSession: undefined}
+      : prev.focusTimer;
+  return {
+    paperPrep: nextPrep,
+    studyLogs: nextLogs,
+    focusTimer: syncFocusMirror(nextFocusBase, prev.focusTimers),
+  };
+}
+
+function syncFocusMirror(
+  ft: TrackerState['focusTimer'],
+  timers: Record<FocusMode, FocusModeClock>
+): TrackerState['focusTimer'] {
+  const clock = timers[ft.mode];
+  return {
+    ...ft,
+    running: clock.running,
+    targetMinutes: clock.targetMinutes,
+    startedAt: clock.startedAt,
+    accumulatedMs: clock.accumulatedMs,
+    isBreak: clock.isBreak,
+  };
+}
 
 function makeEmptyChapters(paperId: string): Record<number, ChapterProgress> {
   const paper = PAPER_BY_ID[paperId];
@@ -167,6 +268,8 @@ export function createInitialSeedState(): TrackerState {
       hasCompletedOnboarding: false,
     },
     pastPaperSessions: [...INITIAL_PAST_PAPER_SESSIONS],
+    customPastPaperLabels: [],
+    pastPaperArchiveOrder: undefined,
     paperPrep,
     sessions,
     studyLogs: [],
@@ -252,51 +355,81 @@ export function migrateState(raw: unknown): TrackerState {
     }
   }
 
+  const migratedSessions: ExamSessionRecord[] = (() => {
+    const incoming = Array.isArray(candidate.sessions) ? candidate.sessions : base.sessions;
+    const now = new Date();
+    let foundValidUpcoming = false;
+    return [...incoming]
+      .filter((s): s is ExamSessionRecord => Boolean(s && typeof s === 'object' && s.id && s.name))
+      .sort(compareSessionsChronologically)
+      .map((s) => {
+        const eligible = canBeActiveUpcomingSession(s, now);
+        const keepUpcoming = Boolean(s.isUpcoming && eligible && !foundValidUpcoming);
+        if (keepUpcoming) foundValidUpcoming = true;
+        return {
+          ...s,
+          isUpcoming: keepUpcoming,
+          isCompleted: !keepUpcoming && hasSessionEnded(s, now),
+        };
+      });
+  })();
+
+  const builtInLower = new Set(INITIAL_PAST_PAPER_SESSIONS.map((s) => s.trim().toLowerCase()));
+  const sessionNamesLower = new Set(migratedSessions.map((s) => s.name.trim().toLowerCase()));
+  const migratedCustomLabels = Array.isArray(candidate.customPastPaperLabels)
+    ? dedupeSessionLabels(candidate.customPastPaperLabels).filter((l) => {
+        const k = l.toLowerCase();
+        return !isUnknownSessionLabel(l) && !builtInLower.has(k) && !sessionNamesLower.has(k);
+      })
+    : Array.isArray(candidate.pastPaperSessions)
+    ? dedupeSessionLabels(candidate.pastPaperSessions).filter((l) => {
+        const k = l.toLowerCase();
+        return !isUnknownSessionLabel(l) && !builtInLower.has(k) && !sessionNamesLower.has(k);
+      })
+    : [];
+
+  const migratedArchiveOrder = Array.isArray(candidate.pastPaperArchiveOrder)
+    ? dedupeSessionLabels(candidate.pastPaperArchiveOrder)
+    : Array.isArray(candidate.pastPaperSessions) && candidate.pastPaperSessions.length > 0
+    ? dedupeSessionLabels(candidate.pastPaperSessions)
+    : undefined;
+
+  const derivedArchive = derivePastPaperSessions(
+    migratedSessions,
+    migratedCustomLabels,
+    migratedArchiveOrder
+  );
+
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     articleship: {...base.articleship, ...(candidate.articleship || {})},
-    pastPaperSessions:
-      Array.isArray(candidate.pastPaperSessions) && candidate.pastPaperSessions.length > 0
-        ? candidate.pastPaperSessions
-        : base.pastPaperSessions,
+    pastPaperSessions: derivedArchive,
+    customPastPaperLabels: migratedCustomLabels,
+    pastPaperArchiveOrder: migratedArchiveOrder,
     paperPrep: mergedPrep,
-    sessions: Array.isArray(candidate.sessions) ? candidate.sessions : base.sessions,
+    sessions: migratedSessions,
     studyLogs: Array.isArray(candidate.studyLogs) ? candidate.studyLogs : base.studyLogs,
     additionalMaterials: Array.isArray(candidate.additionalMaterials)
       ? candidate.additionalMaterials
       : [],
-    focusTimer: (() => {
-      const legacy = candidate.focusTimer as (typeof base.focusTimer & {mode?: string}) | undefined;
-      const normalizedMode: FocusMode =
-        legacy?.mode === 'stopwatch' ? 'stopwatch' : 'deepWork';
-      return {
-        ...base.focusTimer,
-        ...(legacy || {}),
-        mode: normalizedMode,
-        targetMinutes:
-          normalizedMode === 'stopwatch'
-            ? 0
-            : typeof legacy?.targetMinutes === 'number' && legacy.targetMinutes > 0
-            ? legacy.targetMinutes
-            : 50,
-        objectives: Array.isArray(legacy?.objectives) ? legacy.objectives : [],
-      };
-    })(),
-    focusTimers: (() => {
+    ...(() => {
       const legacy = candidate.focusTimer as (typeof base.focusTimer & {mode?: string}) | undefined;
       const incoming = candidate.focusTimers as
         | Partial<Record<string, FocusModeClock>>
         | undefined;
+      const normalizedMode: FocusMode =
+        legacy?.mode === 'stopwatch' ? 'stopwatch' : 'deepWork';
       const seedMode = (mode: FocusMode, defaultTarget: number): FocusModeClock => {
         const fromMap = incoming?.[mode];
         if (fromMap && typeof fromMap === 'object') {
+          const startedAt = typeof fromMap.startedAt === 'number' ? fromMap.startedAt : null;
           return {
-            running: Boolean(fromMap.running),
+            running: Boolean(fromMap.running && startedAt !== null),
             targetMinutes:
               typeof fromMap.targetMinutes === 'number' && fromMap.targetMinutes >= 0
                 ? fromMap.targetMinutes
                 : defaultTarget,
-            startedAt: typeof fromMap.startedAt === 'number' ? fromMap.startedAt : null,
+            startedAt,
             accumulatedMs: Math.max(0, Number(fromMap.accumulatedMs) || 0),
             isBreak: Boolean(fromMap.isBreak),
           };
@@ -305,22 +438,37 @@ export function migrateState(raw: unknown): TrackerState {
           legacy &&
           (legacy.mode === mode || (mode === 'deepWork' && String(legacy.mode) === 'pomodoro'))
         ) {
+          const startedAt = typeof legacy.startedAt === 'number' ? legacy.startedAt : null;
           return {
-            running: Boolean(legacy.running),
+            running: Boolean(legacy.running && startedAt !== null),
             targetMinutes:
               typeof legacy.targetMinutes === 'number' && legacy.targetMinutes >= 0
                 ? legacy.targetMinutes
                 : defaultTarget,
-            startedAt: typeof legacy.startedAt === 'number' ? legacy.startedAt : null,
+            startedAt,
             accumulatedMs: Math.max(0, Number(legacy.accumulatedMs) || 0),
             isBreak: Boolean(legacy.isBreak),
           };
         }
         return {...base.focusTimers[mode]};
       };
-      return {
+      const normalizedTimers: Record<FocusMode, FocusModeClock> = {
         deepWork: seedMode('deepWork', 50),
         stopwatch: seedMode('stopwatch', 0),
+      };
+      const baseTimer: TrackerState['focusTimer'] = {
+        ...base.focusTimer,
+        ...(legacy || {}),
+        mode: normalizedMode,
+        startedRoundNo:
+          typeof legacy?.startedRoundNo === 'number' && legacy.startedRoundNo >= 0
+            ? legacy.startedRoundNo
+            : undefined,
+        objectives: Array.isArray(legacy?.objectives) ? legacy.objectives : [],
+      };
+      return {
+        focusTimers: normalizedTimers,
+        focusTimer: syncFocusMirror(baseTimer, normalizedTimers),
       };
     })(),
     studyNotificationsEnabled:
@@ -334,7 +482,7 @@ export function migrateState(raw: unknown): TrackerState {
       candidate.themeMode === 'system'
         ? candidate.themeMode
         : 'system',
-    colorPalette: candidate.colorPalette === 'system' ? 'system' : 'ca',
+    colorPalette: isValidColorPalette(candidate.colorPalette) ? candidate.colorPalette : 'ca',
     hapticsEnabled: true, // Always enabled by default — cannot be disabled
     iconShape: 'cookie',
     releaseConfig: {
@@ -423,7 +571,8 @@ export function useTrackerStore() {
       // Sync Android status bar & navigation bar background and icon contrast
       if (window.CATrackerBridge?.setSystemBarsAppearance) {
         const computed = getComputedStyle(root).getPropertyValue('--m3-surface').trim();
-        const fallback = shouldDark ? '#181111' : '#FFF8F7';
+        const themeDef = COLOR_THEME_BY_ID[state.colorPalette] || COLOR_THEME_BY_ID.ca;
+        const fallback = shouldDark ? '#181111' : themeDef.light.bgSurface;
         window.CATrackerBridge.setSystemBarsAppearance(computed || fallback, !shouldDark);
       }
     };
@@ -574,8 +723,8 @@ export function useTrackerStore() {
           }
         }
 
-        const historySessions = Array.from(mergedByName.values()).sort((a, b) =>
-          a.startDate.localeCompare(b.startDate)
+        const historySessions = Array.from(mergedByName.values()).sort(
+          compareSessionsChronologically
         );
 
         const existingUpcoming = prev.sessions.find((s) => s.isUpcoming);
@@ -589,25 +738,16 @@ export function useTrackerStore() {
             ]
           : historySessions;
 
-        // Also keep any newly entered custom session names in pastPaperSessions
-        const mergedPastSessions = Array.from(
-          new Set([
-            ...prev.pastPaperSessions,
-            ...payload.passedPapers
-              .map((p) => p.sessionName.trim())
-              .filter(
-                (n) =>
-                  n &&
-                  !n.toLowerCase().includes('cannot recall') &&
-                  !n.toLowerCase().includes('unknown session') &&
-                  !n.toLowerCase().includes('unknown')
-              ),
-          ])
+        // Re-derive the archive cleanly from past exam sittings + custom labels + built-ins
+        const nextPastSessions = derivePastPaperSessions(
+          nextSessions,
+          prev.customPastPaperLabels,
+          prev.pastPaperArchiveOrder
         );
 
         return {
           ...prev,
-          pastPaperSessions: mergedPastSessions,
+          pastPaperSessions: nextPastSessions,
           articleship: {
             startDate: payload.startDate,
             endDate: payload.endDate,
@@ -832,13 +972,27 @@ export function useTrackerStore() {
   const addPastPaperSession = useCallback(
     (label: string) => {
       const trimmed = label.trim();
-      if (!trimmed) return;
+      if (!trimmed || isUnknownSessionLabel(trimmed)) return;
+      const key = trimmed.toLowerCase();
       triggerHaptic('confirm', 12);
       update((prev) => {
-        if (prev.pastPaperSessions.includes(trimmed)) return prev;
+        const existsInArchive = prev.pastPaperSessions.some((s) => s.toLowerCase() === key);
+        const existsInCustom = prev.customPastPaperLabels.some((s) => s.toLowerCase() === key);
+        const existsInBuiltIn = INITIAL_PAST_PAPER_SESSIONS.some((s) => s.toLowerCase() === key);
+        const existsInSessions = prev.sessions.some((s) => s.name.trim().toLowerCase() === key);
+        if (existsInArchive || existsInCustom || existsInBuiltIn || existsInSessions) {
+          return prev;
+        }
+        const nextCustom = dedupeSessionLabels([trimmed, ...prev.customPastPaperLabels]);
+        const nextOrder = dedupeSessionLabels([
+          trimmed,
+          ...(prev.pastPaperArchiveOrder ?? prev.pastPaperSessions),
+        ]);
         return {
           ...prev,
-          pastPaperSessions: [trimmed, ...prev.pastPaperSessions],
+          customPastPaperLabels: nextCustom,
+          pastPaperArchiveOrder: nextOrder,
+          pastPaperSessions: derivePastPaperSessions(prev.sessions, nextCustom, nextOrder),
         };
       });
     },
@@ -847,14 +1001,19 @@ export function useTrackerStore() {
 
   const removePastPaperSession = useCallback(
     (label: string) => {
-      // Built-in ICAB past paper sessions are protected inside PapersScreen
-      if (INITIAL_PAST_PAPER_SESSIONS.includes(label)) {
+      const key = label.trim().toLowerCase();
+      // Built-in ICAB archive entries are protected
+      if (INITIAL_PAST_PAPER_SESSIONS.some((b) => b.toLowerCase() === key)) {
         triggerHaptic('reject', 18);
         return;
       }
       triggerHaptic('tap', 10);
       update((prev) => {
-        const nextList = prev.pastPaperSessions.filter((s) => s !== label);
+        const nextCustom = prev.customPastPaperLabels.filter((s) => s.trim().toLowerCase() !== key);
+        const nextOrder = prev.pastPaperArchiveOrder?.filter(
+          (s) => s.trim().toLowerCase() !== key
+        );
+        const nextList = derivePastPaperSessions(prev.sessions, nextCustom, nextOrder);
         if (nextList.length === 0) return prev;
         const nextPrep: Record<string, PaperPrepState> = {};
         for (const [k, p] of Object.entries(prev.paperPrep)) {
@@ -863,88 +1022,126 @@ export function useTrackerStore() {
             pastPaperTarget: Math.min(p.pastPaperTarget, nextList.length),
           };
         }
-        return {...prev, pastPaperSessions: nextList, paperPrep: nextPrep};
+        return {
+          ...prev,
+          customPastPaperLabels: nextCustom,
+          pastPaperArchiveOrder: nextOrder,
+          pastPaperSessions: nextList,
+          paperPrep: nextPrep,
+        };
       });
     },
     [update]
   );
 
-  // Universal Session List management (Settings): rename, reorder, and delete with cascade
+  // Archive & Exam Sitting rename (atomic cascade across paperPrep, revisionRounds, studyLogs, focusTimer)
   const renamePastPaperSession = useCallback(
     (oldLabel: string, newLabel: string): boolean => {
       const trimmed = newLabel.trim();
       if (!trimmed || trimmed === oldLabel) return false;
-      let ok = true;
+      const oldKey = oldLabel.trim().toLowerCase();
+      const newKey = trimmed.toLowerCase();
+      const collisionInArchive = state.pastPaperSessions.some(
+        (s) => s.trim().toLowerCase() !== oldKey && s.trim().toLowerCase() === newKey
+      );
+      const collisionInSessions = state.sessions.some(
+        (s) => s.name.trim().toLowerCase() !== oldKey && s.name.trim().toLowerCase() === newKey
+      );
+      if (collisionInArchive || collisionInSessions) {
+        triggerHaptic('reject', 12);
+        return false;
+      }
       update((prev) => {
-        if (prev.pastPaperSessions.includes(trimmed)) {
-          ok = false;
-          return prev;
-        }
-        const nextList = prev.pastPaperSessions.map((s) => (s === oldLabel ? trimmed : s));
-        const nextPrep: Record<string, PaperPrepState> = {};
-        for (const [k, p] of Object.entries(prev.paperPrep)) {
-          nextPrep[k] = {
-            ...p,
-            pastPapers: p.pastPapers.map((s) => (s === oldLabel ? trimmed : s)),
-            revisionRounds: p.revisionRounds.map((r) => ({
-              ...r,
-              pastPapers: r.pastPapers.map((s) => (s === oldLabel ? trimmed : s)),
-            })),
-          };
-        }
-        const nextLogs = prev.studyLogs.map((l) =>
-          l.pastPaperSession === oldLabel ? {...l, pastPaperSession: trimmed} : l
+        const stillCollision =
+          prev.pastPaperSessions.some(
+            (s) => s.trim().toLowerCase() !== oldKey && s.trim().toLowerCase() === newKey
+          ) ||
+          prev.sessions.some(
+            (s) => s.name.trim().toLowerCase() !== oldKey && s.name.trim().toLowerCase() === newKey
+          );
+        if (stillCollision) return prev;
+        const nextSessions = prev.sessions
+          .map((s) => (s.name.trim().toLowerCase() === oldKey ? {...s, name: trimmed} : s))
+          .sort(compareSessionsChronologically);
+        const cascaded = cascadeRenameLabel(prev, oldLabel, trimmed);
+        const nextList = derivePastPaperSessions(
+          nextSessions,
+          cascaded.customPastPaperLabels,
+          cascaded.pastPaperArchiveOrder
         );
-        const nextFocus =
-          prev.focusTimer.pastPaperSession === oldLabel
-            ? {...prev.focusTimer, pastPaperSession: trimmed}
-            : prev.focusTimer;
         return {
           ...prev,
+          ...cascaded,
+          sessions: nextSessions,
           pastPaperSessions: nextList,
-          paperPrep: nextPrep,
-          studyLogs: nextLogs,
-          focusTimer: nextFocus,
         };
       });
-      triggerHaptic(ok ? 'confirm' : 'reject', 12);
-      return ok;
+      triggerHaptic('confirm', 12);
+      return true;
     },
-    [update]
+    [state.pastPaperSessions, state.sessions, update]
   );
 
   const reorderPastPaperSession = useCallback(
     (label: string, direction: 'up' | 'down') => {
       triggerHaptic('tap', 8);
       update((prev) => {
-        const idx = prev.pastPaperSessions.indexOf(label);
+        const current = [...prev.pastPaperSessions];
+        const idx = current.indexOf(label);
         if (idx === -1) return prev;
         const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
-        if (swapIdx < 0 || swapIdx >= prev.pastPaperSessions.length) return prev;
-        const nextList = [...prev.pastPaperSessions];
-        const tmp = nextList[idx];
-        nextList[idx] = nextList[swapIdx];
-        nextList[swapIdx] = tmp;
-        return {...prev, pastPaperSessions: nextList};
+        if (swapIdx < 0 || swapIdx >= current.length) return prev;
+        const tmp = current[idx];
+        current[idx] = current[swapIdx];
+        current[swapIdx] = tmp;
+        return {
+          ...prev,
+          pastPaperArchiveOrder: current,
+          pastPaperSessions: derivePastPaperSessions(
+            prev.sessions,
+            prev.customPastPaperLabels,
+            current
+          ),
+        };
       });
     },
     [update]
   );
 
   const deleteUniversalSession = useCallback(
-    (label: string) => {
+    (label: string, removeRefs = false) => {
+      const key = label.trim().toLowerCase();
+      if (INITIAL_PAST_PAPER_SESSIONS.some((b) => b.toLowerCase() === key)) {
+        triggerHaptic('reject', 16);
+        return;
+      }
       triggerHaptic('reject', 16);
       update((prev) => {
-        const nextList = prev.pastPaperSessions.filter((s) => s !== label);
+        const nextCustom = prev.customPastPaperLabels.filter(
+          (s) => s.trim().toLowerCase() !== key
+        );
+        const nextOrder = prev.pastPaperArchiveOrder?.filter(
+          (s) => s.trim().toLowerCase() !== key
+        );
+        const stripped = removeRefs ? stripLabelRefs(prev, label) : null;
+        const basePrep = stripped ? stripped.paperPrep : prev.paperPrep;
+        const nextList = derivePastPaperSessions(prev.sessions, nextCustom, nextOrder);
         const nextPrep: Record<string, PaperPrepState> = {};
-        for (const [k, p] of Object.entries(prev.paperPrep)) {
+        for (const [k, p] of Object.entries(basePrep)) {
           nextPrep[k] = {
             ...p,
             pastPaperTarget:
               nextList.length > 0 ? Math.min(p.pastPaperTarget, nextList.length) : p.pastPaperTarget,
           };
         }
-        return {...prev, pastPaperSessions: nextList, paperPrep: nextPrep};
+        return {
+          ...prev,
+          ...(stripped ? {studyLogs: stripped.studyLogs, focusTimer: stripped.focusTimer} : {}),
+          customPastPaperLabels: nextCustom,
+          pastPaperArchiveOrder: nextOrder,
+          pastPaperSessions: nextList,
+          paperPrep: nextPrep,
+        };
       });
     },
     [update]
@@ -971,38 +1168,42 @@ export function useTrackerStore() {
   // Session & Grade actions
   const updateUpcomingSessionDate = useCallback(
     (sessionId: string, startDate: string) => {
+      const now = new Date();
       triggerHaptic('tap', 10);
       update((prev) => {
         const target = prev.sessions.find((s) => s.id === sessionId);
-        const nextName = target
-          ? syncSessionNameForDate(target.name, target.startDate, startDate)
-          : '';
-        let nextPast = prev.pastPaperSessions;
-        if (target && nextName && nextName !== target.name) {
-          const hasOld = prev.pastPaperSessions.includes(target.name);
-          const hasNew = prev.pastPaperSessions.some(
-            (n) => n.toLowerCase() === nextName.toLowerCase()
-          );
-          if (hasOld && !hasNew) {
-            nextPast = prev.pastPaperSessions.map((n) => (n === target.name ? nextName : n));
-          } else if (!hasNew) {
-            nextPast = [nextName, ...prev.pastPaperSessions];
-          }
-        }
+        if (!target) return prev;
+        const nextName = syncSessionNameForDate(target.name, target.startDate, startDate);
+        const nextEndDate = target.endDate && target.endDate < startDate ? undefined : target.endDate;
+        const canStayUpcoming =
+          target.isUpcoming &&
+          canBeActiveUpcomingSession({name: nextName || target.name, startDate, endDate: nextEndDate}, now);
+        const nextSessions = prev.sessions
+          .map((s) =>
+            s.id === sessionId
+              ? {
+                  ...s,
+                  startDate,
+                  endDate: nextEndDate,
+                  name: nextName || s.name,
+                  isUpcoming: canStayUpcoming,
+                  isCompleted: !canStayUpcoming && hasSessionEnded({startDate, endDate: nextEndDate}, now),
+                }
+              : s
+          )
+          .sort(compareSessionsChronologically);
+        const cascaded =
+          nextName && nextName !== target.name ? cascadeRenameLabel(prev, target.name, nextName) : null;
         return {
           ...prev,
-          pastPaperSessions: nextPast,
-          sessions: prev.sessions
-            .map((s) =>
-              s.id === sessionId
-                ? {
-                    ...s,
-                    startDate,
-                    name: nextName || s.name,
-                  }
-                : s
-            )
-            .sort((a, b) => a.startDate.localeCompare(b.startDate)),
+          ...(cascaded || {}),
+          sessions: nextSessions,
+          pastPaperSessions: derivePastPaperSessions(
+            nextSessions,
+            cascaded ? cascaded.customPastPaperLabels : prev.customPastPaperLabels,
+            cascaded ? cascaded.pastPaperArchiveOrder : prev.pastPaperArchiveOrder,
+            now
+          ),
         };
       });
     },
@@ -1018,59 +1219,92 @@ export function useTrackerStore() {
         endDate?: string;
         isUpcoming?: boolean;
       }
-    ) => {
+    ): boolean => {
+      const now = new Date();
+      const currentTarget = state.sessions.find((s) => s.id === sessionId);
+      if (!currentTarget) return false;
+      const previewDate = patch.startDate ?? currentTarget.startDate;
+      const previewEnd =
+        patch.endDate !== undefined ? patch.endDate || undefined : currentTarget.endDate;
+      const previewName =
+        patch.name !== undefined
+          ? patch.name.trim() || currentTarget.name
+          : patch.startDate
+          ? syncSessionNameForDate(currentTarget.name, currentTarget.startDate, patch.startDate)
+          : currentTarget.name;
+      if (
+        patch.isUpcoming === true &&
+        !canBeActiveUpcomingSession({name: previewName, startDate: previewDate, endDate: previewEnd}, now)
+      ) {
+        triggerHaptic('reject', [18, 28, 18]);
+        return false;
+      }
+
       triggerHaptic('confirm', 12);
       update((prev) => {
-        const makingUpcoming = patch.isUpcoming === true;
         const target = prev.sessions.find((s) => s.id === sessionId);
-        const nextTargetDate = patch.startDate ?? target?.startDate ?? '';
-        const nextTargetName = target
-          ? patch.name !== undefined
+        if (!target) return prev;
+        const nextTargetDate = patch.startDate ?? target.startDate ?? '';
+        const nextEndDate =
+          patch.endDate !== undefined ? patch.endDate || undefined : target.endDate;
+        const nextTargetName =
+          patch.name !== undefined
             ? patch.name.trim() || target.name
             : patch.startDate
             ? syncSessionNameForDate(target.name, target.startDate, patch.startDate)
-            : target.name
-          : '';
+            : target.name;
 
-        let nextPast = prev.pastPaperSessions;
-        if (target && nextTargetName) {
-          const alreadyExists = nextPast.some(
-            (n) => n.toLowerCase() === nextTargetName.toLowerCase()
-          );
-          if (nextTargetName !== target.name) {
-            if (nextPast.includes(target.name) && !alreadyExists) {
-              nextPast = nextPast.map((n) => (n === target.name ? nextTargetName : n));
-            } else if (!alreadyExists) {
-              nextPast = [nextTargetName, ...nextPast];
+        const eligible = canBeActiveUpcomingSession(
+          {name: nextTargetName, startDate: nextTargetDate, endDate: nextEndDate},
+          now
+        );
+        const requestedUpcoming =
+          patch.isUpcoming !== undefined ? patch.isUpcoming : target.isUpcoming;
+        const makingUpcoming = Boolean(requestedUpcoming && eligible);
+
+        const nextSessions = prev.sessions
+          .map((s) => {
+            if (s.id !== sessionId) {
+              if (!makingUpcoming) return s;
+              return {
+                ...s,
+                isUpcoming: false,
+                isCompleted: hasSessionEnded(s, now),
+              };
             }
-          } else if (makingUpcoming && !alreadyExists) {
-            nextPast = [nextTargetName, ...nextPast];
-          }
-        }
+            return {
+              ...s,
+              name: nextTargetName || s.name,
+              startDate: nextTargetDate,
+              endDate: nextEndDate,
+              isUpcoming: makingUpcoming,
+              isCompleted:
+                !makingUpcoming &&
+                hasSessionEnded({startDate: nextTargetDate, endDate: nextEndDate}, now),
+            };
+          })
+          .sort(compareSessionsChronologically);
+
+        const cascaded =
+          nextTargetName && nextTargetName !== target.name
+            ? cascadeRenameLabel(prev, target.name, nextTargetName)
+            : null;
 
         return {
           ...prev,
-          pastPaperSessions: nextPast,
-          sessions: prev.sessions
-            .map((s) => {
-              if (s.id !== sessionId) {
-                return makingUpcoming ? {...s, isUpcoming: false, isCompleted: true} : s;
-              }
-              const nextUpcoming = patch.isUpcoming !== undefined ? patch.isUpcoming : s.isUpcoming;
-              return {
-                ...s,
-                name: nextTargetName || s.name,
-                startDate: nextTargetDate,
-                endDate: patch.endDate !== undefined ? patch.endDate || undefined : s.endDate,
-                isUpcoming: nextUpcoming,
-                isCompleted: !nextUpcoming,
-              };
-            })
-            .sort((a, b) => a.startDate.localeCompare(b.startDate)),
+          ...(cascaded || {}),
+          sessions: nextSessions,
+          pastPaperSessions: derivePastPaperSessions(
+            nextSessions,
+            cascaded ? cascaded.customPastPaperLabels : prev.customPastPaperLabels,
+            cascaded ? cascaded.pastPaperArchiveOrder : prev.pastPaperArchiveOrder,
+            now
+          ),
         };
       });
+      return true;
     },
-    [update]
+    [state.sessions, update]
   );
 
   const upsertSessionEntry = useCallback(
@@ -1192,103 +1426,201 @@ export function useTrackerStore() {
       extras?: {endDate?: string}
     ) => {
       const trimmed = name.trim();
+      const now = new Date();
+      const safeUpcoming =
+        isUpcoming &&
+        canBeActiveUpcomingSession(
+          {name: trimmed, startDate, endDate: extras?.endDate},
+          now
+        );
+
+      const existing = state.sessions.find(
+        (s) => s.name.toLowerCase() === trimmed.toLowerCase()
+      );
+      if (existing) {
+        if (safeUpcoming) {
+          triggerHaptic('confirm', 12);
+          update((prev) => ({
+            ...prev,
+            sessions: prev.sessions
+              .map((s) => ({
+                ...s,
+                startDate: s.id === existing.id ? startDate : s.startDate,
+                endDate:
+                  s.id === existing.id
+                    ? extras?.endDate || undefined
+                    : s.endDate,
+                isUpcoming: s.id === existing.id,
+                isCompleted: s.id !== existing.id && hasSessionEnded(s, now),
+              }))
+              .sort(compareSessionsChronologically),
+          }));
+        } else {
+          triggerHaptic('tap', 10);
+        }
+        return existing.id;
+      }
+
+      if (isUpcoming && !safeUpcoming) {
+        triggerHaptic('reject', [18, 28, 18]);
+      } else {
+        triggerHaptic('confirm', 12);
+      }
+
       const id = `${trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`;
-      triggerHaptic('confirm', 12);
       update((prev) => {
-        const nextSessions = isUpcoming
-          ? prev.sessions.map((s) => ({...s, isUpcoming: false, isCompleted: true}))
+        const nextSessions = safeUpcoming
+          ? prev.sessions.map((s) => ({
+              ...s,
+              isUpcoming: false,
+              isCompleted: hasSessionEnded(s, now),
+            }))
           : prev.sessions;
-        const alreadyInUniversal =
-          !trimmed ||
-          prev.pastPaperSessions.some((s) => s.toLowerCase() === trimmed.toLowerCase());
-        const nextPastPaperSessions = alreadyInUniversal
-          ? prev.pastPaperSessions
-          : [trimmed, ...prev.pastPaperSessions];
+        const addedSessions = [
+          ...nextSessions,
+          {
+            id,
+            name: trimmed,
+            startDate,
+            endDate: extras?.endDate || undefined,
+            isUpcoming: safeUpcoming,
+            isCompleted:
+              !safeUpcoming &&
+              hasSessionEnded({startDate, endDate: extras?.endDate}, now),
+            entries: [],
+          },
+        ].sort(compareSessionsChronologically);
         return {
           ...prev,
-          pastPaperSessions: nextPastPaperSessions,
-          sessions: [
-            ...nextSessions,
-            {
-              id,
-              name: trimmed,
-              startDate,
-              endDate: extras?.endDate || undefined,
-              isUpcoming,
-              isCompleted: !isUpcoming,
-              entries: [],
-            },
-          ].sort((a, b) => a.startDate.localeCompare(b.startDate)),
+          sessions: addedSessions,
+          pastPaperSessions: derivePastPaperSessions(
+            addedSessions,
+            prev.customPastPaperLabels,
+            prev.pastPaperArchiveOrder,
+            now
+          ),
         };
       });
       return id;
+    },
+    [state.sessions, update]
+  );
+
+  const deleteExamSession = useCallback(
+    (sessionId: string, strategy: 'reassign' | 'removeRefs') => {
+      triggerHaptic('reject', 18);
+      update((prev) => {
+        const target = prev.sessions.find((s) => s.id === sessionId);
+        if (!target) return prev;
+        let nextSessions = prev.sessions.filter((s) => s.id !== sessionId);
+
+        // Preserve graded/logged exam results inside Unknown Session when requested
+        if (strategy === 'reassign' && target.entries.length > 0) {
+          const unknownIdx = nextSessions.findIndex((s) => isUnknownSessionLabel(s.name));
+          if (unknownIdx >= 0) {
+            const unknown = nextSessions[unknownIdx];
+            const entryByPaper = new Map<string, SessionPaperEntry>();
+            for (const e of unknown.entries) entryByPaper.set(e.paperId, e);
+            for (const e of target.entries) {
+              const existing = entryByPaper.get(e.paperId);
+              if (!existing) {
+                entryByPaper.set(e.paperId, e);
+              } else {
+                const newer = e.loggedAt >= existing.loggedAt ? e : existing;
+                const mergedPoints = [
+                  ...existing.improvementPoints,
+                  ...e.improvementPoints.filter(
+                    (pt) => !existing.improvementPoints.some((ex) => ex.id === pt.id)
+                  ),
+                ];
+                entryByPaper.set(e.paperId, {...newer, improvementPoints: mergedPoints});
+              }
+            }
+            nextSessions = nextSessions.map((s, idx) =>
+              idx === unknownIdx ? {...s, entries: Array.from(entryByPaper.values())} : s
+            );
+          } else {
+            nextSessions = [
+              ...nextSessions,
+              {
+                id: `unknown-${Date.now()}`,
+                name: 'Unknown Session',
+                startDate: '1970-01-01',
+                isUpcoming: false,
+                isCompleted: true,
+                entries: target.entries,
+              },
+            ];
+          }
+        }
+
+        nextSessions = [...nextSessions].sort(compareSessionsChronologically);
+        const stripped = strategy === 'removeRefs' ? stripLabelRefs(prev, target.name) : null;
+        const basePrep = stripped ? stripped.paperPrep : prev.paperPrep;
+        const nextOrder = prev.pastPaperArchiveOrder?.filter(
+          (l) => l.trim().toLowerCase() !== target.name.trim().toLowerCase()
+        );
+        const nextList = derivePastPaperSessions(
+          nextSessions,
+          prev.customPastPaperLabels,
+          nextOrder
+        );
+        const nextPrep: Record<string, PaperPrepState> = {};
+        for (const [k, p] of Object.entries(basePrep)) {
+          nextPrep[k] = {
+            ...p,
+            pastPaperTarget:
+              nextList.length > 0 ? Math.min(p.pastPaperTarget, nextList.length) : p.pastPaperTarget,
+          };
+        }
+
+        return {
+          ...prev,
+          ...(stripped ? {studyLogs: stripped.studyLogs, focusTimer: stripped.focusTimer} : {}),
+          sessions: nextSessions,
+          pastPaperArchiveOrder: nextOrder,
+          pastPaperSessions: nextList,
+          paperPrep: nextPrep,
+        };
+      });
     },
     [update]
   );
 
   const setActiveUpcomingSession = useCallback(
-    (sessionId: string) => {
+    (sessionId: string): boolean => {
+      const now = new Date();
+      const target = state.sessions.find((s) => s.id === sessionId);
+      if (!target || !canBeActiveUpcomingSession(target, now)) {
+        triggerHaptic('reject', [18, 28, 18]);
+        return false;
+      }
       triggerHaptic('confirm', 14);
       update((prev) => {
-        const target = prev.sessions.find((s) => s.id === sessionId);
-        const alreadyInUniversal =
-          !target?.name ||
-          prev.pastPaperSessions.some((s) => s.toLowerCase() === target.name.toLowerCase());
-        return {
-          ...prev,
-          pastPaperSessions: alreadyInUniversal
-            ? prev.pastPaperSessions
-            : [target!.name, ...prev.pastPaperSessions],
-          sessions: prev.sessions.map((s) => ({
+        const found = prev.sessions.find((s) => s.id === sessionId);
+        if (!found || !canBeActiveUpcomingSession(found, now)) return prev;
+        const nextSessions = prev.sessions
+          .map((s) => ({
             ...s,
             isUpcoming: s.id === sessionId,
-            isCompleted: s.id !== sessionId,
-          })),
-        };
-      });
-    },
-    [update]
-  );
-
-  const advanceToNovember2027 = useCallback(() => {
-    triggerHaptic('confirm', [18, 40, 18]);
-    update((prev) => {
-      const hasNov = prev.sessions.some((s) => s.name === 'November 2027');
-      const hasNovUniversal = prev.pastPaperSessions.some(
-        (s) => s.toLowerCase() === 'november 2027'
-      );
-      const nextPast = hasNovUniversal
-        ? prev.pastPaperSessions
-        : ['November 2027', ...prev.pastPaperSessions];
-      const closed = prev.sessions.map((s) =>
-        s.isUpcoming ? {...s, isUpcoming: false, isCompleted: true} : s
-      );
-      if (hasNov) {
+            isCompleted: s.id !== sessionId && hasSessionEnded(s, now),
+          }))
+          .sort(compareSessionsChronologically);
         return {
           ...prev,
-          pastPaperSessions: nextPast,
-          sessions: closed.map((s) =>
-            s.name === 'November 2027' ? {...s, isUpcoming: true, isCompleted: false} : s
+          sessions: nextSessions,
+          pastPaperSessions: derivePastPaperSessions(
+            nextSessions,
+            prev.customPastPaperLabels,
+            prev.pastPaperArchiveOrder,
+            now
           ),
         };
-      }
-      return {
-        ...prev,
-        pastPaperSessions: nextPast,
-        sessions: [
-          ...closed,
-          {
-            id: 'nov-2027',
-            name: 'November 2027',
-            startDate: '2027-11-01',
-            isUpcoming: true,
-            isCompleted: false,
-            entries: [],
-          },
-        ].sort((a, b) => a.startDate.localeCompare(b.startDate)),
-      };
-    });
-  }, [update]);
+      });
+      return true;
+    },
+    [state.sessions, update]
+  );
 
   // Hall of Shame improvement points
   const addImprovementPoint = useCallback(
@@ -1494,19 +1826,18 @@ export function useTrackerStore() {
           ...prev.focusTimers,
           [nextMode]: nextModeClock,
         };
+        const paperChanged =
+          patch.paperId !== undefined && patch.paperId !== prev.focusTimer.paperId;
+        const nextTimerBase: TrackerState['focusTimer'] = {
+          ...prev.focusTimer,
+          ...patch,
+          mode: nextMode,
+          startedRoundNo: paperChanged ? undefined : prev.focusTimer.startedRoundNo,
+        };
         return {
           ...prev,
           focusTimers: nextTimers,
-          focusTimer: {
-            ...prev.focusTimer,
-            ...patch,
-            mode: nextMode,
-            running: nextModeClock.running,
-            targetMinutes: nextModeClock.targetMinutes,
-            startedAt: nextModeClock.startedAt,
-            accumulatedMs: nextModeClock.accumulatedMs,
-            isBreak: nextModeClock.isBreak,
-          },
+          focusTimer: syncFocusMirror(nextTimerBase, nextTimers),
         };
       });
     },
@@ -1519,6 +1850,7 @@ export function useTrackerStore() {
       update((prev) => {
         const targetMode = modeArg ?? prev.focusTimer.mode;
         const clock = prev.focusTimers[targetMode];
+        const startingFresh = !clock.running && clock.accumulatedMs === 0;
         const nextClock: FocusModeClock = clock.running
           ? {
               ...clock,
@@ -1533,18 +1865,15 @@ export function useTrackerStore() {
             };
         const nextTimers = {...prev.focusTimers, [targetMode]: nextClock};
         const shouldMirror = targetMode === prev.focusTimer.mode;
+        const capturedRound =
+          shouldMirror && !clock.running && (startingFresh || prev.focusTimer.startedRoundNo === undefined)
+            ? prev.paperPrep[prev.focusTimer.paperId]?.activeRoundView ?? 0
+            : prev.focusTimer.startedRoundNo;
         return {
           ...prev,
           focusTimers: nextTimers,
           focusTimer: shouldMirror
-            ? {
-                ...prev.focusTimer,
-                running: nextClock.running,
-                targetMinutes: nextClock.targetMinutes,
-                startedAt: nextClock.startedAt,
-                accumulatedMs: nextClock.accumulatedMs,
-                isBreak: nextClock.isBreak,
-              }
+            ? syncFocusMirror({...prev.focusTimer, startedRoundNo: capturedRound}, nextTimers)
             : prev.focusTimer,
         };
       });
@@ -1569,12 +1898,7 @@ export function useTrackerStore() {
           ...prev,
           focusTimers: nextTimers,
           focusTimer: shouldMirror
-            ? {
-                ...prev.focusTimer,
-                running: false,
-                startedAt: null,
-                accumulatedMs: 0,
-              }
+            ? syncFocusMirror({...prev.focusTimer, startedRoundNo: undefined}, nextTimers)
             : prev.focusTimer,
         };
       });
@@ -1602,11 +1926,19 @@ export function useTrackerStore() {
 
       triggerHaptic('confirm', [16, 28, 16]);
       update((prev) => {
-        // 1. Update Paper checklist / past papers for completed base syllabus objectives
+        // 1. Update Paper checklist / past papers for the round captured when the timer started
         let nextPrep = {...prev.paperPrep};
         const targetPaperId = ft.paperId;
-        const prep = nextPrep[targetPaperId];
-        const roundNo = prep ? prep.activeRoundView : 0;
+        const prep = targetPaperId ? nextPrep[targetPaperId] : undefined;
+        const desiredRound =
+          typeof ft.startedRoundNo === 'number'
+            ? ft.startedRoundNo
+            : prep
+            ? prep.activeRoundView
+            : 0;
+        const roundNo = prep
+          ? Math.max(0, Math.min(desiredRound, prep.revisionRounds.length))
+          : 0;
 
         if (prep) {
           let updatedPrep: PaperPrepState = prep;
@@ -1733,12 +2065,7 @@ export function useTrackerStore() {
           focusTimers: nextTimers,
           focusTimer:
             prev.focusTimer.mode === targetMode
-              ? {
-                  ...prev.focusTimer,
-                  running: false,
-                  startedAt: null,
-                  accumulatedMs: 0,
-                }
+              ? syncFocusMirror({...prev.focusTimer, startedRoundNo: undefined}, nextTimers)
               : prev.focusTimer,
         };
       });
@@ -1866,8 +2193,8 @@ export function useTrackerStore() {
     upsertSessionEntry,
     removeSessionEntry,
     addExamSession,
+    deleteExamSession,
     setActiveUpcomingSession,
-    advanceToNovember2027,
     addImprovementPoint,
     toggleImprovementPoint,
     deleteImprovementPoint,
