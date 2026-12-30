@@ -63,6 +63,8 @@ export function M3DatePickerSheet({
     const arr: (number | null)[] = [];
     for (let i = 0; i < firstDay; i++) arr.push(null);
     for (let d = 1; d <= daysInMonth; d++) arr.push(d);
+    // Always pad to 6 full weeks (42 cells) so month height never shifts when browsing months
+    while (arr.length < 42) arr.push(null);
     return arr;
   }, [viewYear, viewMonth]);
 
@@ -217,9 +219,9 @@ export function M3DatePickerSheet({
               </div>
             ))}
           </div>
-          <div className="grid grid-cols-7 gap-1 pb-2">
+          <div className="grid grid-cols-7 gap-1 pb-2 min-h-[268px]">
             {cells.map((day, idx) => {
-              if (!day) return <div key={`e-${idx}`} />;
+              if (!day) return <div key={`e-${idx}`} className="h-10" aria-hidden="true" />;
               const iso = toIso(viewYear, viewMonth, day);
               const isSelected = iso === selected;
               return (

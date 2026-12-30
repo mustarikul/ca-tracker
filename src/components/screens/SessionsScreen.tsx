@@ -1795,9 +1795,9 @@ export function SessionsScreen({
         const pastSessionOptions: M3SelectOption[] = (() => {
           const unique = Array.from(
             new Set([
-              'Unknown Session',
-              ...state.sessions.map((s) => s.name),
               ...state.pastPaperSessions,
+              ...state.sessions.map((s) => s.name),
+              'Unknown Session',
             ])
           );
           return unique.map((name) => ({value: name, label: name}));

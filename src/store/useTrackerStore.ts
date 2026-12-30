@@ -972,20 +972,39 @@ export function useTrackerStore() {
   const updateUpcomingSessionDate = useCallback(
     (sessionId: string, startDate: string) => {
       triggerHaptic('tap', 10);
-      update((prev) => ({
-        ...prev,
-        sessions: prev.sessions
-          .map((s) =>
-            s.id === sessionId
-              ? {
-                  ...s,
-                  startDate,
-                  name: syncSessionNameForDate(s.name, s.startDate, startDate),
-                }
-              : s
-          )
-          .sort((a, b) => a.startDate.localeCompare(b.startDate)),
-      }));
+      update((prev) => {
+        const target = prev.sessions.find((s) => s.id === sessionId);
+        const nextName = target
+          ? syncSessionNameForDate(target.name, target.startDate, startDate)
+          : '';
+        let nextPast = prev.pastPaperSessions;
+        if (target && nextName && nextName !== target.name) {
+          const hasOld = prev.pastPaperSessions.includes(target.name);
+          const hasNew = prev.pastPaperSessions.some(
+            (n) => n.toLowerCase() === nextName.toLowerCase()
+          );
+          if (hasOld && !hasNew) {
+            nextPast = prev.pastPaperSessions.map((n) => (n === target.name ? nextName : n));
+          } else if (!hasNew) {
+            nextPast = [nextName, ...prev.pastPaperSessions];
+          }
+        }
+        return {
+          ...prev,
+          pastPaperSessions: nextPast,
+          sessions: prev.sessions
+            .map((s) =>
+              s.id === sessionId
+                ? {
+                    ...s,
+                    startDate,
+                    name: nextName || s.name,
+                  }
+                : s
+            )
+            .sort((a, b) => a.startDate.localeCompare(b.startDate)),
+        };
+      });
     },
     [update]
   );
@@ -1003,25 +1022,45 @@ export function useTrackerStore() {
       triggerHaptic('confirm', 12);
       update((prev) => {
         const makingUpcoming = patch.isUpcoming === true;
+        const target = prev.sessions.find((s) => s.id === sessionId);
+        const nextTargetDate = patch.startDate ?? target?.startDate ?? '';
+        const nextTargetName = target
+          ? patch.name !== undefined
+            ? patch.name.trim() || target.name
+            : patch.startDate
+            ? syncSessionNameForDate(target.name, target.startDate, patch.startDate)
+            : target.name
+          : '';
+
+        let nextPast = prev.pastPaperSessions;
+        if (target && nextTargetName) {
+          const alreadyExists = nextPast.some(
+            (n) => n.toLowerCase() === nextTargetName.toLowerCase()
+          );
+          if (nextTargetName !== target.name) {
+            if (nextPast.includes(target.name) && !alreadyExists) {
+              nextPast = nextPast.map((n) => (n === target.name ? nextTargetName : n));
+            } else if (!alreadyExists) {
+              nextPast = [nextTargetName, ...nextPast];
+            }
+          } else if (makingUpcoming && !alreadyExists) {
+            nextPast = [nextTargetName, ...nextPast];
+          }
+        }
+
         return {
           ...prev,
+          pastPaperSessions: nextPast,
           sessions: prev.sessions
             .map((s) => {
               if (s.id !== sessionId) {
                 return makingUpcoming ? {...s, isUpcoming: false, isCompleted: true} : s;
               }
-              const nextDate = patch.startDate ?? s.startDate;
-              const nextName =
-                patch.name !== undefined
-                  ? patch.name.trim() || s.name
-                  : patch.startDate
-                  ? syncSessionNameForDate(s.name, s.startDate, patch.startDate)
-                  : s.name;
               const nextUpcoming = patch.isUpcoming !== undefined ? patch.isUpcoming : s.isUpcoming;
               return {
                 ...s,
-                name: nextName,
-                startDate: nextDate,
+                name: nextTargetName || s.name,
+                startDate: nextTargetDate,
                 endDate: patch.endDate !== undefined ? patch.endDate || undefined : s.endDate,
                 isUpcoming: nextUpcoming,
                 isCompleted: !nextUpcoming,
@@ -1152,19 +1191,27 @@ export function useTrackerStore() {
       isUpcoming = false,
       extras?: {endDate?: string}
     ) => {
-      const id = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`;
+      const trimmed = name.trim();
+      const id = `${trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`;
       triggerHaptic('confirm', 12);
       update((prev) => {
         const nextSessions = isUpcoming
           ? prev.sessions.map((s) => ({...s, isUpcoming: false, isCompleted: true}))
           : prev.sessions;
+        const alreadyInUniversal =
+          !trimmed ||
+          prev.pastPaperSessions.some((s) => s.toLowerCase() === trimmed.toLowerCase());
+        const nextPastPaperSessions = alreadyInUniversal
+          ? prev.pastPaperSessions
+          : [trimmed, ...prev.pastPaperSessions];
         return {
           ...prev,
+          pastPaperSessions: nextPastPaperSessions,
           sessions: [
             ...nextSessions,
             {
               id,
-              name,
+              name: trimmed,
               startDate,
               endDate: extras?.endDate || undefined,
               isUpcoming,
@@ -1182,14 +1229,23 @@ export function useTrackerStore() {
   const setActiveUpcomingSession = useCallback(
     (sessionId: string) => {
       triggerHaptic('confirm', 14);
-      update((prev) => ({
-        ...prev,
-        sessions: prev.sessions.map((s) => ({
-          ...s,
-          isUpcoming: s.id === sessionId,
-          isCompleted: s.id !== sessionId,
-        })),
-      }));
+      update((prev) => {
+        const target = prev.sessions.find((s) => s.id === sessionId);
+        const alreadyInUniversal =
+          !target?.name ||
+          prev.pastPaperSessions.some((s) => s.toLowerCase() === target.name.toLowerCase());
+        return {
+          ...prev,
+          pastPaperSessions: alreadyInUniversal
+            ? prev.pastPaperSessions
+            : [target!.name, ...prev.pastPaperSessions],
+          sessions: prev.sessions.map((s) => ({
+            ...s,
+            isUpcoming: s.id === sessionId,
+            isCompleted: s.id !== sessionId,
+          })),
+        };
+      });
     },
     [update]
   );
@@ -1198,12 +1254,19 @@ export function useTrackerStore() {
     triggerHaptic('confirm', [18, 40, 18]);
     update((prev) => {
       const hasNov = prev.sessions.some((s) => s.name === 'November 2027');
+      const hasNovUniversal = prev.pastPaperSessions.some(
+        (s) => s.toLowerCase() === 'november 2027'
+      );
+      const nextPast = hasNovUniversal
+        ? prev.pastPaperSessions
+        : ['November 2027', ...prev.pastPaperSessions];
       const closed = prev.sessions.map((s) =>
         s.isUpcoming ? {...s, isUpcoming: false, isCompleted: true} : s
       );
       if (hasNov) {
         return {
           ...prev,
+          pastPaperSessions: nextPast,
           sessions: closed.map((s) =>
             s.name === 'November 2027' ? {...s, isUpcoming: true, isCompleted: false} : s
           ),
@@ -1211,6 +1274,7 @@ export function useTrackerStore() {
       }
       return {
         ...prev,
+        pastPaperSessions: nextPast,
         sessions: [
           ...closed,
           {

@@ -126,18 +126,17 @@ export function WidgetsShowcase({
     {label: 'Finish', pct: 100},
   ];
 
-  // Radial ring math (matches native PapersProgressWidgetProvider)
-  const ringRadius = 38;
+  const ringRadius = 30;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringDashOffset = ringCircumference * (1 - Math.max(0, Math.min(1, overallRatio)));
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <div className="flex items-end justify-between gap-2 px-1">
         <div>
-          <h2 className="text-[19px] font-bold font-display tracking-tight">Home screen widgets</h2>
-          <p className="text-[12px]" style={{color: 'var(--m3-on-surface-variant)'}}>
-            Adaptive Light/Dark · Android 17 launch morphing
+          <h2 className="text-[18px] font-bold font-display tracking-tight">Home screen widgets</h2>
+          <p className="text-[11.5px]" style={{color: 'var(--m3-on-surface-variant)'}}>
+            Compact adaptive sizing · Android 17 launch morphing
           </p>
         </div>
         <span
@@ -148,13 +147,13 @@ export function WidgetsShowcase({
         </span>
       </div>
 
-      {/* Refreshed 4-Widget Native Suite */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-stretch">
-        {/* 1. Articleship Milestone (4x2) */}
+      {/* Compact Content-Hugging Widget Stack */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+        {/* 1. Articleship Milestone (4x2 compact) */}
         <button
           type="button"
           onClick={() => onNavigatePhone('journey')}
-          className="sm:col-span-2 text-left rounded-[30px] p-5 sm:p-6 space-y-4 transition-all hover:scale-[1.008] press-scale shadow-sm"
+          className="sm:col-span-2 text-left rounded-[28px] px-4 py-3.5 space-y-2.5 transition-all hover:scale-[1.006] press-scale shadow-sm"
           style={{
             backgroundColor:
               artSummary.status === 'completed'
@@ -166,23 +165,23 @@ export function WidgetsShowcase({
                 : 'var(--m3-on-primary-container)',
           }}
         >
-          <div className="flex items-start justify-between gap-4">
+          <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-[11px] font-bold opacity-75">Articleship</p>
-              <h3 className="text-[20px] sm:text-[22px] font-extrabold font-display tracking-tight leading-snug mt-0.5 truncate">
+              <p className="text-[10.5px] font-bold opacity-75">Articleship</p>
+              <h3 className="text-[17px] font-extrabold font-display tracking-tight leading-tight truncate">
                 {state.articleship.firmName || 'ICAB Training Period'}
               </h3>
-              <p className="text-[12px] opacity-80 mt-0.5 tabular-nums-expressive">
+              <p className="text-[11px] opacity-80 tabular-nums-expressive">
                 {formatShortDate(state.articleship.startDate)} – {formatDisplayDate(state.articleship.endDate)}
               </p>
             </div>
             <div className="text-right shrink-0">
-              <div className="text-[42px] font-extrabold font-display leading-none tracking-tight tabular-nums-expressive">
+              <div className="text-[32px] font-extrabold font-display leading-none tracking-tight tabular-nums-expressive">
                 {artSummary.status === 'upcoming'
                   ? artSummary.daysUntilStart
                   : artSummary.daysLeft}
               </div>
-              <div className="text-[11px] font-bold mt-1 opacity-80">
+              <div className="text-[10.5px] font-bold opacity-80">
                 {artSummary.status === 'completed'
                   ? 'complete'
                   : artSummary.status === 'upcoming'
@@ -194,9 +193,9 @@ export function WidgetsShowcase({
             </div>
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             <div
-              className="relative h-3.5 rounded-full overflow-hidden"
+              className="relative h-3 rounded-full overflow-hidden"
               style={{backgroundColor: 'rgba(255,255,255,0.42)'}}
             >
               <div
@@ -209,18 +208,15 @@ export function WidgetsShowcase({
               />
             </div>
 
-            <div className="flex items-center justify-between text-[10.5px] font-bold opacity-80">
-              {milestones.map((m) => {
-                const reached = artSummary.progressPct >= m.pct;
-                return (
-                  <span key={m.label} className={reached ? 'opacity-100' : 'opacity-50'}>
-                    {m.label}
-                  </span>
-                );
-              })}
+            <div className="flex items-center justify-between text-[10px] font-bold opacity-80">
+              {milestones.map((m) => (
+                <span key={m.label} className={artSummary.progressPct >= m.pct ? 'opacity-100' : 'opacity-50'}>
+                  {m.label}
+                </span>
+              ))}
             </div>
 
-            <div className="flex items-center justify-between text-[11.5px] font-semibold pt-1.5 border-t border-current/15 tabular-nums-expressive">
+            <div className="flex items-center justify-between text-[11px] font-semibold pt-1 border-t border-current/15 tabular-nums-expressive">
               <span>{Math.round(artSummary.progressPct)}% elapsed</span>
               <span>
                 {artSummary.elapsedDays} / {artSummary.totalDays} days
@@ -229,89 +225,80 @@ export function WidgetsShowcase({
           </div>
         </button>
 
-        {/* 2. Exam Countdown (4x2, warm tertiary palette matching native widget) */}
+        {/* 2. Exam Countdown (compact 4x1 horizontal strip) */}
         <button
           type="button"
           onClick={() => onNavigatePhone('sessions')}
-          className="text-left rounded-[30px] p-5 flex flex-col justify-between gap-4 transition-all hover:scale-[1.01] press-scale shadow-sm"
+          className="sm:col-span-2 text-left rounded-[24px] px-4 py-3 flex items-center justify-between gap-3 transition-all hover:scale-[1.006] press-scale shadow-sm"
           style={{
             backgroundColor: 'var(--m3-tertiary-container)',
             color: 'var(--m3-on-tertiary-container)',
           }}
         >
-          <div className="flex items-start justify-between gap-2.5">
-            <div className="min-w-0">
-              <div className="text-[11px] font-bold opacity-75">
-                {countdown?.isPast ? 'Latest exam session' : 'Next exam session'}
-              </div>
-              <div className="text-[19px] font-extrabold font-display tracking-tight mt-0.5 truncate">
-                {upcoming?.name || 'No sitting scheduled'}
-              </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[10.5px] font-bold opacity-75">
+              {countdown?.isPast ? 'Latest exam session' : 'Next exam session'}
             </div>
-            <span
-              className="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0"
-              style={{backgroundColor: 'rgba(255,255,255,0.22)'}}
-            >
+            <div className="text-[16.5px] font-extrabold font-display tracking-tight truncate leading-tight">
+              {upcoming?.name || 'No sitting scheduled'}
+            </div>
+            <div className="text-[11px] font-semibold opacity-80 tabular-nums-expressive mt-0.5">
               {upcoming?.startDate ? formatShortDate(upcoming.startDate) : 'Date TBA'}
-            </span>
-          </div>
-
-          <div className="flex items-end justify-between gap-2 pt-2">
-            <div className="flex items-baseline gap-1.5 tabular-nums-expressive">
-              <span className="text-[40px] font-extrabold font-display leading-none">
-                {!upcoming
-                  ? '—'
-                  : countdown?.isPast
-                  ? 'Done'
-                  : countdown && countdown.days <= 0
-                  ? 'Today'
-                  : countdown?.days ?? 0}
-              </span>
-              <span className="text-[12.5px] font-bold opacity-75">
-                {!upcoming
-                  ? 'tap to add'
-                  : countdown?.isPast
-                  ? 'completed'
-                  : countdown && countdown.days <= 0
-                  ? 'exam day'
-                  : countdown?.days === 1
-                  ? 'day left'
-                  : 'days left'}
-              </span>
-            </div>
-
-            <span
-              className="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 tabular-nums-expressive"
-              style={{backgroundColor: 'rgba(255,255,255,0.22)'}}
-            >
+              {' · '}
               {upcoming?.entries.length === 1
                 ? '1 target paper'
                 : `${upcoming?.entries.length || 0} target papers`}
-            </span>
+            </div>
+          </div>
+
+          <div
+            className="min-w-[74px] px-3 py-1.5 rounded-[18px] text-center shrink-0 tabular-nums-expressive"
+            style={{backgroundColor: 'rgba(255,255,255,0.28)'}}
+          >
+            <div className="text-[24px] font-extrabold font-display leading-none">
+              {!upcoming
+                ? '—'
+                : countdown?.isPast
+                ? 'Done'
+                : countdown && countdown.days <= 0
+                ? 'Today'
+                : countdown?.days ?? 0}
+            </div>
+            <div className="text-[10px] font-bold opacity-80 mt-0.5">
+              {!upcoming
+                ? 'tap to add'
+                : countdown?.isPast
+                ? 'completed'
+                : countdown && countdown.days <= 0
+                ? 'exam day'
+                : countdown?.days === 1
+                ? 'day left'
+                : 'days left'}
+            </div>
           </div>
         </button>
 
-        {/* 3. Study Rhythm & Streak (4x2, 7-day capsule bars matching native widget) */}
+        {/* 3. Study Rhythm & Streak (compact) */}
         <button
           type="button"
           onClick={() => onNavigatePhone('study')}
-          className="text-left rounded-[30px] p-5 flex flex-col justify-between gap-3.5 transition-all hover:scale-[1.01] press-scale shadow-sm"
+          className="text-left rounded-[26px] px-4 py-3 space-y-2 transition-all hover:scale-[1.008] press-scale shadow-sm"
           style={{
             backgroundColor: 'var(--m3-surface-container-low)',
             color: 'var(--m3-on-surface)',
           }}
         >
-          <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
             <div>
-              <div className="text-[11px] font-bold" style={{color: 'var(--m3-on-surface-variant)'}}>
+              <div className="text-[10.5px] font-bold" style={{color: 'var(--m3-on-surface-variant)'}}>
                 Study rhythm
               </div>
-              <div className="text-[20px] font-extrabold font-display tracking-tight mt-0.5 tabular-nums-expressive leading-none">
+              <div className="text-[17px] font-extrabold font-display tracking-tight tabular-nums-expressive leading-tight">
                 {formatDurationCompact(rhythm.todayMins)} today
               </div>
             </div>
             <span
-              className="px-2.5 py-1 rounded-full text-[11px] font-bold inline-flex items-center gap-1 shrink-0 tabular-nums-expressive"
+              className="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 tabular-nums-expressive"
               style={{
                 backgroundColor: 'var(--m3-tertiary-container)',
                 color: 'var(--m3-on-tertiary-container)',
@@ -322,13 +309,13 @@ export function WidgetsShowcase({
             </span>
           </div>
 
-          <div className="grid grid-cols-7 gap-2 items-end h-[66px] pt-1">
+          <div className="grid grid-cols-7 gap-1.5 items-end h-[50px]">
             {rhythm.days.map((day) => {
-              const ratio = day.mins > 0 ? Math.max(0.18, day.mins / rhythm.maxMins) : 0;
+              const ratio = day.mins > 0 ? Math.max(0.2, day.mins / rhythm.maxMins) : 0;
               return (
-                <div key={day.iso} className="flex flex-col items-center gap-1 h-full justify-end">
+                <div key={day.iso} className="flex flex-col items-center gap-0.5 h-full justify-end">
                   <div
-                    className="w-full max-w-[20px] flex-1 rounded-full flex items-end overflow-hidden"
+                    className="w-full max-w-[16px] flex-1 rounded-full flex items-end overflow-hidden"
                     style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
                   >
                     {day.mins > 0 && (
@@ -344,7 +331,7 @@ export function WidgetsShowcase({
                     )}
                   </div>
                   <span
-                    className="text-[10px] font-bold leading-none"
+                    className="text-[9.5px] font-bold leading-none"
                     style={{
                       color: day.isToday ? 'var(--m3-primary)' : 'var(--m3-on-surface-variant)',
                     }}
@@ -356,41 +343,41 @@ export function WidgetsShowcase({
             })}
           </div>
 
-          <div className="flex items-center justify-between text-[11px] font-semibold tabular-nums-expressive">
+          <div className="flex items-center justify-between text-[10.5px] font-semibold tabular-nums-expressive">
             <span>7d total: {formatDurationCompact(rhythm.weekMins)}</span>
             <span style={{color: 'var(--m3-on-surface-variant)'}}>
-              {rhythm.activeDays}/7 active days
+              {rhythm.activeDays}/7 active
             </span>
           </div>
         </button>
 
-        {/* 4. CA Qualification Progress (4x2, radial ring + 3 level bars matching native widget) */}
+        {/* 4. CA Qualification Progress (compact radial ring + 3 level bars) */}
         <button
           type="button"
           onClick={() => onNavigatePhone('papers')}
-          className="sm:col-span-2 text-left rounded-[30px] p-5 flex items-center gap-5 transition-all hover:scale-[1.008] press-scale shadow-sm"
+          className="text-left rounded-[26px] px-4 py-3 flex items-center gap-3.5 transition-all hover:scale-[1.008] press-scale shadow-sm"
           style={{
             backgroundColor: 'var(--m3-surface-container-low)',
             color: 'var(--m3-on-surface)',
           }}
         >
-          <div className="relative w-[92px] h-[92px] shrink-0 flex items-center justify-center">
-            <svg width="92" height="92" viewBox="0 0 92 92" className="-rotate-90">
+          <div className="relative w-[74px] h-[74px] shrink-0 flex items-center justify-center">
+            <svg width="74" height="74" viewBox="0 0 74 74" className="-rotate-90">
               <circle
-                cx="46"
-                cy="46"
+                cx="37"
+                cy="37"
                 r={ringRadius}
                 fill="none"
-                strokeWidth="8"
+                strokeWidth="7"
                 style={{stroke: 'var(--m3-surface-container-highest)'}}
               />
               {overallRatio > 0 && (
                 <circle
-                  cx="46"
-                  cy="46"
+                  cx="37"
+                  cy="37"
                   r={ringRadius}
                   fill="none"
-                  strokeWidth="8"
+                  strokeWidth="7"
                   strokeLinecap="round"
                   strokeDasharray={ringCircumference}
                   strokeDashoffset={ringDashOffset}
@@ -403,11 +390,11 @@ export function WidgetsShowcase({
               )}
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center tabular-nums-expressive">
-              <span className="text-[19px] font-extrabold font-display leading-none">
+              <span className="text-[15.5px] font-extrabold font-display leading-none">
                 {passedCount}/{totalPapers}
               </span>
               <span
-                className="text-[10px] font-bold mt-0.5"
+                className="text-[9px] font-bold mt-0.5"
                 style={{color: 'var(--m3-on-surface-variant)'}}
               >
                 passed
@@ -415,13 +402,13 @@ export function WidgetsShowcase({
             </div>
           </div>
 
-          <div className="flex-1 min-w-0 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[14px] font-extrabold font-display tracking-tight">
+          <div className="flex-1 min-w-0 space-y-1.5">
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-[12.5px] font-extrabold font-display tracking-tight truncate">
                 CA qualification
               </span>
               <span
-                className="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold shrink-0 tabular-nums-expressive"
+                className="px-2 py-0.5 rounded-full text-[9.5px] font-bold shrink-0 tabular-nums-expressive"
                 style={{
                   backgroundColor:
                     passedCount >= totalPapers || shameCount === 0
@@ -443,11 +430,11 @@ export function WidgetsShowcase({
               </span>
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               {levelBreakdown.map((item) => (
-                <div key={item.level} className="flex items-center gap-2.5 text-[11px]">
+                <div key={item.level} className="flex items-center gap-2 text-[10px]">
                   <span
-                    className="w-[74px] font-semibold shrink-0"
+                    className="w-[62px] font-semibold shrink-0"
                     style={{color: 'var(--m3-on-surface-variant)'}}
                   >
                     {item.level}
@@ -456,11 +443,11 @@ export function WidgetsShowcase({
                     <ExpressiveProgress
                       value={item.done}
                       max={item.total}
-                      height={7}
+                      height={6}
                       tone={item.done === item.total ? 'success' : 'primary'}
                     />
                   </div>
-                  <span className="w-[28px] text-right font-bold tabular-nums-expressive shrink-0">
+                  <span className="w-[24px] text-right font-bold tabular-nums-expressive shrink-0">
                     {item.done}/{item.total}
                   </span>
                 </div>
@@ -471,7 +458,7 @@ export function WidgetsShowcase({
 
         {/* Compact Quick Focus Timer Bar */}
         <div
-          className="sm:col-span-2 rounded-[28px] p-4 flex items-center justify-between gap-3"
+          className="sm:col-span-2 rounded-[24px] px-4 py-3 flex items-center justify-between gap-3"
           style={{
             backgroundColor: 'var(--m3-secondary-container)',
             color: 'var(--m3-on-secondary-container)',
@@ -479,7 +466,7 @@ export function WidgetsShowcase({
         >
           <div className="flex items-center gap-3 min-w-0">
             <div
-              className={`w-12 h-12 flex items-center justify-center shrink-0 animate-m3-blob ${
+              className={`w-11 h-11 flex items-center justify-center shrink-0 animate-m3-blob ${
                 ft.running ? 'animate-m3-breathe' : ''
               }`}
               style={{
@@ -489,25 +476,25 @@ export function WidgetsShowcase({
                 color: ft.running ? 'var(--m3-on-primary)' : 'var(--m3-primary)',
               }}
             >
-              <span className="text-[11.5px] font-bold tabular-nums-expressive">
+              <span className="text-[11px] font-bold tabular-nums-expressive">
                 {formatClock(timerDisplay)}
               </span>
             </div>
             <div className="min-w-0">
-              <div className="text-[10.5px] font-semibold opacity-75">
+              <div className="text-[10px] font-semibold opacity-75">
                 Quick Focus · {ft.running ? 'Running' : 'Paused'}
               </div>
               <button
                 type="button"
                 onClick={() => onNavigatePhone('study')}
-                className="text-[14px] font-bold truncate block hover:underline text-left"
+                className="text-[13.5px] font-bold truncate block hover:underline text-left"
               >
                 {activePaper?.name || 'Pick a paper to focus'}
               </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={onResetTimer}
@@ -520,7 +507,7 @@ export function WidgetsShowcase({
             <button
               type="button"
               onClick={onStartPauseTimer}
-              className="h-10 px-4 rounded-full text-[12.5px] font-bold flex items-center gap-1.5 press-scale"
+              className="h-9 px-3.5 rounded-full text-[12px] font-bold flex items-center gap-1.5 press-scale"
               style={{
                 backgroundColor: ft.running ? 'var(--m3-tertiary)' : 'var(--m3-primary)',
                 color: ft.running ? 'var(--m3-on-tertiary)' : 'var(--m3-on-primary)',
@@ -541,19 +528,19 @@ export function WidgetsShowcase({
 
         {/* Adaptive App Icon Preview */}
         <div
-          className="sm:col-span-2 rounded-[28px] p-4 flex items-center justify-between gap-4"
+          className="sm:col-span-2 rounded-[24px] px-4 py-3 flex items-center justify-between gap-4"
           style={{backgroundColor: 'var(--m3-surface-container-low)'}}
         >
           <div>
-            <div className="text-[13.5px] font-bold">App icon</div>
-            <div className="text-[11px] mt-0.5" style={{color: 'var(--m3-on-surface-variant)'}}>
+            <div className="text-[13px] font-bold">App icon</div>
+            <div className="text-[10.5px]" style={{color: 'var(--m3-on-surface-variant)'}}>
               Adaptive default, tonal &amp; monochrome
             </div>
           </div>
-          <div className="flex items-center gap-2.5 shrink-0">
-            <M3AppIcon size={44} shape="squircle" variant="default" />
-            <M3AppIcon size={44} shape="squircle" variant="tonal" />
-            <M3AppIcon size={44} shape="squircle" variant="monochrome" />
+          <div className="flex items-center gap-2 shrink-0">
+            <M3AppIcon size={40} shape="squircle" variant="default" />
+            <M3AppIcon size={40} shape="squircle" variant="tonal" />
+            <M3AppIcon size={40} shape="squircle" variant="monochrome" />
           </div>
         </div>
       </div>

@@ -1,5 +1,6 @@
 import React, {useMemo, useRef, useState} from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
   Calendar,
@@ -42,6 +43,32 @@ interface FirstRunSetupProps {
 }
 
 const LEVELS: PaperLevel[] = ['Certificate', 'Professional', 'Advanced'];
+type SetupStep = 1 | 2 | 3 | 4;
+
+const STEP_LEVEL: Record<2 | 3 | 4, PaperLevel> = {
+  2: 'Certificate',
+  3: 'Professional',
+  4: 'Advanced',
+};
+
+const STEP_META: Record<SetupStep, {title: string; subtitle: string}> = {
+  1: {
+    title: 'Profile & articleship',
+    subtitle: 'Step 1 of 4 · Your details & training period',
+  },
+  2: {
+    title: 'Certificate Level',
+    subtitle: 'Step 2 of 4 · Select any papers already passed',
+  },
+  3: {
+    title: 'Professional Level',
+    subtitle: 'Step 3 of 4 · Select any papers already passed',
+  },
+  4: {
+    title: 'Advanced Level',
+    subtitle: 'Step 4 of 4 · Final step before tracking',
+  },
+};
 
 const PASS_RESULT_OPTIONS: M3SelectOption<ICABGrade>[] = [
   {
@@ -78,6 +105,11 @@ const PASS_RESULT_OPTIONS: M3SelectOption<ICABGrade>[] = [
 
 const CANNOT_RECALL_LABEL = 'Unknown Session';
 
+interface DraftPassedEntry {
+  grade: ICABGrade | '';
+  sessionName: string;
+}
+
 function isEndDateElapsed(iso: string): boolean {
   if (!iso) return false;
   const end = parseLocalDate(iso);
@@ -93,7 +125,8 @@ export function FirstRunSetup({
   onRestoredFromBackup,
   onCancel,
 }: FirstRunSetupProps) {
-  const [step, setStep] = useState<1 | 2>(1);
+  const [step, setStep] = useState<SetupStep>(1);
+  const [attemptedStepError, setAttemptedStepError] = useState(false);
   const backupFileRef = useRef<HTMLInputElement>(null);
   const [restoreFeedback, setRestoreFeedback] = useState<{ok: boolean; message: string} | null>(
     null
@@ -119,11 +152,9 @@ export function FirstRunSetup({
   });
   const [pickingDate, setPickingDate] = useState<null | 'start' | 'end'>(null);
 
-  // Step 2: Papers already passed — starts clean unless real user entries already exist
-  const [passedMap, setPassedMap] = useState<
-    Record<string, {grade: ICABGrade; sessionName: string}>
-  >(() => {
-    const pre: Record<string, {grade: ICABGrade; sessionName: string}> = {};
+  // Steps 2–4: Papers already passed — no hidden defaults; grade & session are required when checked
+  const [passedMap, setPassedMap] = useState<Record<string, DraftPassedEntry>>(() => {
+    const pre: Record<string, DraftPassedEntry> = {};
     for (const s of state.sessions) {
       for (const e of s.entries) {
         if (
@@ -140,32 +171,40 @@ export function FirstRunSetup({
     return pre;
   });
 
-  const [levelFilter, setLevelFilter] = useState<PaperLevel>('Certificate');
   const [activeGradePickerPaperId, setActiveGradePickerPaperId] = useState<string | null>(null);
   const [activeSessionPickerPaperId, setActiveSessionPickerPaperId] = useState<string | null>(null);
 
-  // Android back on step 2 returns cleanly to step 1 instead of closing app
-  useBackHandler(step === 2, () => setStep(1));
+  // Android hardware/gesture back steps backward cleanly inside the 4-step wizard
+  useBackHandler(step > 1, () => {
+    setAttemptedStepError(false);
+    setStep((prev) => (prev > 1 ? ((prev - 1) as SetupStep) : 1));
+  });
 
   const elapsed = isEndDateElapsed(endDate);
   const datesMissing = !startDate || !endDate;
   const datesInverted = Boolean(startDate && endDate && endDate < startDate);
 
+  // Follow exact universal session list order everywhere, appending Unknown Session as an explicit option
   const sessionOptions = useMemo<M3SelectOption[]>(() => {
-    const unique = Array.from(
-      new Set([...customSessions, ...state.pastPaperSessions, ...INITIAL_PAST_PAPER_SESSIONS])
-    );
+    const universalOrder = Array.from(
+      new Set([
+        ...customSessions,
+        ...state.pastPaperSessions,
+        ...INITIAL_PAST_PAPER_SESSIONS,
+      ])
+    ).filter((name) => name !== CANNOT_RECALL_LABEL);
+
     return [
-      {
-        value: CANNOT_RECALL_LABEL,
-        label: CANNOT_RECALL_LABEL,
-        subtitle: 'Groups this paper under earlier records without a fixed date',
-        tone: 'neutral',
-      },
-      ...unique.map((name) => ({
+      ...universalOrder.map((name) => ({
         value: name,
         label: name,
       })),
+      {
+        value: CANNOT_RECALL_LABEL,
+        label: CANNOT_RECALL_LABEL,
+        subtitle: 'Use only if you genuinely cannot recall the exam sitting',
+        tone: 'neutral',
+      },
     ];
   }, [customSessions, state.pastPaperSessions]);
 
@@ -195,29 +234,76 @@ export function FirstRunSetup({
         return copy;
       }
       triggerHaptic('confirm', 12);
+      // Intentionally blank: users must explicitly choose Result type and Examination session
       return {
         ...prev,
         [paperId]: {
-          grade: 'B',
-          sessionName: CANNOT_RECALL_LABEL,
+          grade: '',
+          sessionName: '',
         },
       };
     });
   };
 
-  const updatePaper = (paperId: string, patch: Partial<{grade: ICABGrade; sessionName: string}>) => {
+  const updatePaper = (paperId: string, patch: Partial<DraftPassedEntry>) => {
     setPassedMap((prev) => {
       if (!prev[paperId]) return prev;
       return {...prev, [paperId]: {...prev[paperId], ...patch}};
     });
   };
 
-  const handleFinish = () => {
+  const currentLevel: PaperLevel | null = step === 1 ? null : STEP_LEVEL[step];
+  const currentLevelPapers = currentLevel
+    ? ICAB_PAPERS.filter((p) => p.level === currentLevel)
+    : [];
+
+  const incompleteCurrentLevelPapers = currentLevelPapers.filter((p) => {
+    const info = passedMap[p.id];
+    if (!info) return false;
+    return !info.grade || !info.sessionName.trim();
+  });
+
+  const incompleteAllPapers = ICAB_PAPERS.filter((p) => {
+    const info = passedMap[p.id];
+    if (!info) return false;
+    return !info.grade || !info.sessionName.trim();
+  });
+
+  const levelCounts = useMemo(() => {
+    return LEVELS.reduce(
+      (acc, lvl) => {
+        acc[lvl] = ICAB_PAPERS.filter((p) => p.level === lvl && Boolean(passedMap[p.id])).length;
+        return acc;
+      },
+      {} as Record<PaperLevel, number>
+    );
+  }, [passedMap]);
+
+  const totalSelectedCount = Object.keys(passedMap).length;
+
+  const handleAdvanceLevel = () => {
+    if (incompleteCurrentLevelPapers.length > 0) {
+      setAttemptedStepError(true);
+      triggerHaptic('reject', 18);
+      return;
+    }
+    setAttemptedStepError(false);
+    if (step < 4) {
+      triggerHaptic('confirm', 12);
+      setStep((step + 1) as SetupStep);
+      return;
+    }
+    if (incompleteAllPapers.length > 0) {
+      setAttemptedStepError(true);
+      triggerHaptic('reject', 18);
+      return;
+    }
+    triggerHaptic('confirm', [14, 24, 14]);
     const passedPapers: OnboardingPassedPaper[] = Object.entries(passedMap).map(
       ([paperId, info]) => ({
         paperId,
-        grade: info.grade,
-        sessionName: info.sessionName,
+        grade: info.grade as ICABGrade,
+        sessionName: info.sessionName.trim(),
       })
     );
     onComplete({
@@ -232,8 +318,12 @@ export function FirstRunSetup({
     });
   };
 
-  const filteredPapers = ICAB_PAPERS.filter((p) => p.level === levelFilter);
-  const selectedCount = Object.keys(passedMap).length;
+  const nextStepLabel =
+    step === 2
+      ? 'Next: Professional Level'
+      : step === 3
+      ? 'Next: Advanced Level'
+      : 'Start tracking';
 
   return (
     <div className="flex flex-col min-h-full pb-10 space-y-4">
@@ -246,7 +336,7 @@ export function FirstRunSetup({
               CA Tracker
             </h1>
             <p className="text-[11.5px] font-medium" style={{color: 'var(--m3-on-surface-variant)'}}>
-              {step === 1 ? 'Profile & articleship · Step 1 of 2' : 'Papers already passed · Step 2 of 2'}
+              {STEP_META[step].subtitle}
             </p>
           </div>
         </div>
@@ -265,15 +355,17 @@ export function FirstRunSetup({
         )}
       </header>
 
-      {/* Expressive rounded step indicator */}
-      <div className="grid grid-cols-2 gap-2">
-        <div className="h-2 rounded-full" style={{backgroundColor: 'var(--m3-primary)'}} />
-        <div
-          className="h-2 rounded-full transition-colors duration-300"
-          style={{
-            backgroundColor: step === 2 ? 'var(--m3-primary)' : 'var(--m3-secondary-container)',
-          }}
-        />
+      {/* Expressive 4-step rounded progress bar */}
+      <div className="grid grid-cols-4 gap-1.5" aria-label={`Step ${step} of 4`}>
+        {([1, 2, 3, 4] as SetupStep[]).map((s) => (
+          <div
+            key={s}
+            className="h-2 rounded-full transition-colors duration-300"
+            style={{
+              backgroundColor: s <= step ? 'var(--m3-primary)' : 'var(--m3-secondary-container)',
+            }}
+          />
+        ))}
       </div>
 
       {step === 1 && (
@@ -515,59 +607,114 @@ export function FirstRunSetup({
             disabled={datesInverted || datesMissing}
             onClick={() => {
               triggerHaptic('confirm', 12);
+              setAttemptedStepError(false);
               setStep(2);
             }}
             className="w-full h-13 rounded-full text-[14.5px] font-bold flex items-center justify-center gap-2 press-scale shadow-sm disabled:opacity-45"
             style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
           >
-            {datesMissing ? 'Pick articleship dates to continue' : 'Next: Papers passed'}
+            {datesMissing ? 'Pick articleship dates to continue' : 'Next: Certificate Level'}
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {step === 2 && (
+      {step >= 2 && currentLevel && (
         <div className="space-y-3.5">
+          {/* Dedicated Level Header Card */}
           <section
-            className="rounded-[26px] p-4 space-y-3"
+            className="rounded-[26px] p-4 space-y-2.5"
             style={{backgroundColor: 'var(--m3-surface-container-low)'}}
           >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="text-[17px] font-bold font-display">Papers already passed</h2>
-                <p className="text-[12px]" style={{color: 'var(--m3-on-surface-variant)'}}>
-                  Leave blank if starting fresh. Tap any paper you cleared.
+                <h2 className="text-[18px] font-extrabold font-display tracking-tight">
+                  {STEP_META[step].title}
+                </h2>
+                <p className="text-[12px] mt-0.5" style={{color: 'var(--m3-on-surface-variant)'}}>
+                  Tap any {currentLevel.toLowerCase()} paper you have already passed. Result &amp; exam session are required for selected papers.
                 </p>
               </div>
               <span
-                className="text-[13px] font-bold tabular-nums-expressive shrink-0"
-                style={{color: 'var(--m3-primary)'}}
+                className="px-2.5 py-1 rounded-full text-[12px] font-bold tabular-nums-expressive shrink-0"
+                style={{
+                  backgroundColor: 'var(--m3-primary-container)',
+                  color: 'var(--m3-on-primary-container)',
+                }}
               >
-                {selectedCount}/17
+                {levelCounts[currentLevel]}/{currentLevelPapers.length}
               </span>
             </div>
 
-            {/* Expressive sliding tabs — Certificate / Professional / Advanced */}
-            <M3SegmentedTabs
-              options={LEVELS.map((lvl) => ({id: lvl, label: lvl}))}
-              value={levelFilter}
-              onChange={(lvl) => setLevelFilter(lvl)}
-              variant="primary"
-            />
+            {/* Compact level summary pills showing progress across all 3 dedicated steps */}
+            <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+              {LEVELS.map((lvl, idx) => {
+                const lvlStep = (idx + 2) as SetupStep;
+                const active = lvlStep === step;
+                const total = ICAB_PAPERS.filter((p) => p.level === lvl).length;
+                return (
+                  <span
+                    key={lvl}
+                    className="px-2.5 py-1 rounded-full text-[10.5px] font-bold tabular-nums-expressive"
+                    style={{
+                      backgroundColor: active
+                        ? 'var(--m3-primary)'
+                        : levelCounts[lvl] > 0
+                        ? 'var(--m3-success-container)'
+                        : 'var(--m3-surface-container-high)',
+                      color: active
+                        ? 'var(--m3-on-primary)'
+                        : levelCounts[lvl] > 0
+                        ? 'var(--m3-on-success-container)'
+                        : 'var(--m3-on-surface-variant)',
+                    }}
+                  >
+                    {lvl}: {levelCounts[lvl]}/{total}
+                  </span>
+                );
+              })}
+            </div>
           </section>
 
+          {attemptedStepError && incompleteCurrentLevelPapers.length > 0 && (
+            <div
+              className="rounded-[20px] p-3.5 flex items-start gap-2.5 text-[12px] font-semibold animate-m3-pop"
+              style={{
+                backgroundColor: 'var(--m3-error-container)',
+                color: 'var(--m3-on-error-container)',
+              }}
+              role="alert"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                Please select both result type and examination session for{' '}
+                {incompleteCurrentLevelPapers.length === 1
+                  ? 'the highlighted paper'
+                  : `all ${incompleteCurrentLevelPapers.length} highlighted papers`}{' '}
+                before continuing.
+              </span>
+            </div>
+          )}
+
           <div className="space-y-2.5">
-            {filteredPapers.map((paper) => {
+            {currentLevelPapers.map((paper) => {
               const info = passedMap[paper.id];
               const checked = Boolean(info);
+              const missingGrade = Boolean(checked && !info.grade);
+              const missingSession = Boolean(checked && !info.sessionName.trim());
+              const hasError = attemptedStepError && (missingGrade || missingSession);
+
               return (
                 <div
                   key={paper.id}
                   className="rounded-[24px] p-3.5 space-y-2.5 transition-all"
                   style={{
                     backgroundColor: checked
-                      ? 'var(--m3-primary-container)'
+                      ? hasError
+                        ? 'color-mix(in srgb, var(--m3-error-container) 38%, var(--m3-surface-container-low))'
+                        : 'var(--m3-primary-container)'
                       : 'var(--m3-surface-container-low)',
+                    boxShadow: hasError ? 'inset 0 0 0 1.5px var(--m3-error)' : 'none',
                   }}
                 >
                   <button
@@ -599,7 +746,11 @@ export function FirstRunSetup({
                             : 'var(--m3-on-surface-variant)',
                         }}
                       >
-                        {paper.level} Level
+                        {checked
+                          ? missingGrade || missingSession
+                            ? 'Result & exam session required'
+                            : `${formatGradeFull(info.grade as ICABGrade)} · ${info.sessionName}`
+                          : `${paper.level} Level`}
                       </div>
                     </div>
                   </button>
@@ -608,14 +759,28 @@ export function FirstRunSetup({
                     <div className="grid grid-cols-1 gap-2 pl-9">
                       <M3PickerField
                         compact
+                        required
                         label="Result type"
-                        value={formatGradeFull(info.grade)}
+                        placeholder="Select result (required)"
+                        value={info.grade ? formatGradeFull(info.grade) : ''}
+                        error={
+                          attemptedStepError && missingGrade
+                            ? 'Result type is required when marked as completed.'
+                            : undefined
+                        }
                         onClick={() => setActiveGradePickerPaperId(paper.id)}
                       />
                       <M3PickerField
                         compact
+                        required
                         label="Examination session"
+                        placeholder="Select session (required)"
                         value={info.sessionName}
+                        error={
+                          attemptedStepError && missingSession
+                            ? 'Examination session is required when marked as completed.'
+                            : undefined
+                        }
                         onClick={() => setActiveSessionPickerPaperId(paper.id)}
                       />
                     </div>
@@ -625,12 +790,30 @@ export function FirstRunSetup({
             })}
           </div>
 
+          {step === 4 && (
+            <div
+              className="rounded-[20px] px-4 py-3 flex items-center justify-between text-[12px] font-semibold tabular-nums-expressive"
+              style={{
+                backgroundColor: 'var(--m3-surface-container-high)',
+                color: 'var(--m3-on-surface)',
+              }}
+            >
+              <span style={{color: 'var(--m3-on-surface-variant)'}}>
+                Total passed papers selected
+              </span>
+              <span className="font-extrabold" style={{color: 'var(--m3-primary)'}}>
+                {totalSelectedCount} / {ICAB_PAPERS.length}
+              </span>
+            </div>
+          )}
+
           <div className="flex items-center gap-2 pt-2">
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('tap', 8);
-                setStep(1);
+                setAttemptedStepError(false);
+                setStep((step - 1) as SetupStep);
               }}
               className="h-12 px-5 rounded-full text-[13px] font-semibold flex items-center gap-1.5 press-scale"
               style={{
@@ -643,14 +826,11 @@ export function FirstRunSetup({
             </button>
             <button
               type="button"
-              onClick={() => {
-                triggerHaptic('confirm', [14, 24, 14]);
-                handleFinish();
-              }}
+              onClick={handleAdvanceLevel}
               className="flex-1 h-12 rounded-full text-[14px] font-bold flex items-center justify-center gap-2 press-scale shadow-sm"
               style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
             >
-              Start tracking
+              {nextStepLabel}
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
@@ -678,7 +858,11 @@ export function FirstRunSetup({
         title="Result type"
         subtitle="Select how this paper was cleared"
         options={PASS_RESULT_OPTIONS}
-        value={activeGradePickerPaperId ? passedMap[activeGradePickerPaperId]?.grade : undefined}
+        value={
+          activeGradePickerPaperId && passedMap[activeGradePickerPaperId]?.grade
+            ? (passedMap[activeGradePickerPaperId].grade as ICABGrade)
+            : undefined
+        }
         onSelect={(grade) => {
           if (activeGradePickerPaperId) {
             updatePaper(activeGradePickerPaperId, {grade});

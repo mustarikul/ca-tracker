@@ -4,19 +4,20 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
+    android:gravity="center_vertical"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:padding="12dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="top"
+        android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="12dp"
+            android:layout_marginEnd="10dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -25,31 +26,29 @@
                 android:layout_height="wrap_content"
                 android:text="Articleship"
                 android:textColor="@color/widget_on_primary_muted"
-                android:textSize="11sp"
+                android:textSize="10.5sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/widget_firm"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="ICAB Training Period"
                 android:textColor="@color/widget_on_primary"
-                android:textSize="17sp"
+                android:textSize="15.5sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/widget_dates"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="Open app to set dates"
                 android:textColor="@color/widget_on_primary_muted"
-                android:textSize="11.5sp" />
+                android:textSize="10.5sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -66,17 +65,16 @@
                 android:includeFontPadding="false"
                 android:text="0"
                 android:textColor="@color/widget_on_primary"
-                android:textSize="34sp"
+                android:textSize="30sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/widget_days_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
                 android:text="days left"
                 android:textColor="@color/widget_on_primary_muted"
-                android:textSize="11sp"
+                android:textSize="10.5sp"
                 android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
@@ -84,15 +82,15 @@
     <ImageView
         android:id="@+id/widget_progress_img"
         android:layout_width="match_parent"
-        android:layout_height="15dp"
-        android:layout_marginTop="12dp"
+        android:layout_height="12dp"
+        android:layout_marginTop="8dp"
         android:contentDescription="@string/widget_articleship_label"
         android:scaleType="fitXY" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="3dp"
         android:orientation="horizontal">
 
         <TextView
@@ -103,7 +101,7 @@
             android:gravity="start"
             android:text="Start"
             android:textColor="@color/widget_on_primary"
-            android:textSize="10sp"
+            android:textSize="9.5sp"
             android:textStyle="bold" />
 
         <TextView
@@ -114,7 +112,7 @@
             android:gravity="center"
             android:text="Year 1"
             android:textColor="@color/widget_on_primary_muted"
-            android:textSize="10sp"
+            android:textSize="9.5sp"
             android:textStyle="bold" />
 
         <TextView
@@ -125,7 +123,7 @@
             android:gravity="center"
             android:text="Year 2"
             android:textColor="@color/widget_on_primary_muted"
-            android:textSize="10sp"
+            android:textSize="9.5sp"
             android:textStyle="bold" />
 
         <TextView
@@ -136,14 +134,14 @@
             android:gravity="end"
             android:text="Finish"
             android:textColor="@color/widget_on_primary_muted"
-            android:textSize="10sp"
+            android:textSize="9.5sp"
             android:textStyle="bold" />
     </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="5dp"
         android:orientation="horizontal">
 
         <TextView
@@ -154,7 +152,7 @@
             android:fontFeatureSettings="tnum"
             android:text="0% elapsed"
             android:textColor="@color/widget_on_primary"
-            android:textSize="11.5sp"
+            android:textSize="10.5sp"
             android:textStyle="bold" />
 
         <TextView
@@ -164,7 +162,7 @@
             android:fontFeatureSettings="tnum"
             android:text="0 / 0 days"
             android:textColor="@color/widget_on_primary_muted"
-            android:textSize="11.5sp"
+            android:textSize="10.5sp"
             android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>

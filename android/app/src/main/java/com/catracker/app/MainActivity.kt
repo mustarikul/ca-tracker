@@ -120,6 +120,13 @@ class MainActivity : AppCompatActivity() {
             Configuration.UI_MODE_NIGHT_YES
         lastNightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         captureOpenTabIntent(intent)
+        val dndPrefs = getSharedPreferences("ca_tracker_dnd_prefs", MODE_PRIVATE)
+        appEnabledDnd = dndPrefs.getBoolean("app_enabled_dnd", false)
+        previousInterruptionFilter = if (dndPrefs.contains("prev_filter")) {
+            dndPrefs.getInt("prev_filter", NotificationManager.INTERRUPTION_FILTER_ALL)
+        } else {
+            null
+        }
         val initialBgHex = if (isSystemDark) "#181111" else "#FFF8F7"
         val initialBgColor = Color.parseColor(initialBgHex)
         window.setBackgroundDrawable(ColorDrawable(initialBgColor))
@@ -630,21 +637,43 @@ class MainActivity : AppCompatActivity() {
         fun setDndEnabled(enabled: Boolean): Boolean {
             val manager = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager ?: return false
             if (!manager.isNotificationPolicyAccessGranted) return false
+            val dndPrefs = getSharedPreferences("ca_tracker_dnd_prefs", MODE_PRIVATE)
             return try {
                 if (enabled) {
                     if (!appEnabledDnd) {
-                        previousInterruptionFilter = manager.currentInterruptionFilter
+                        val current = manager.currentInterruptionFilter
+                        previousInterruptionFilter =
+                            if (current == NotificationManager.INTERRUPTION_FILTER_ALL) {
+                                current
+                            } else {
+                                NotificationManager.INTERRUPTION_FILTER_ALL
+                            }
                     }
                     manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
                     appEnabledDnd = true
+                    dndPrefs.edit()
+                        .putBoolean("app_enabled_dnd", true)
+                        .putInt("prev_filter", previousInterruptionFilter ?: NotificationManager.INTERRUPTION_FILTER_ALL)
+                        .apply()
                     true
                 } else {
-                    if (appEnabledDnd) {
-                        val restore = previousInterruptionFilter ?: NotificationManager.INTERRUPTION_FILTER_ALL
+                    if (appEnabledDnd || isDndCurrentlyActive()) {
+                        val saved = previousInterruptionFilter
+                        val restore = if (
+                            saved == NotificationManager.INTERRUPTION_FILTER_ALL
+                        ) {
+                            saved
+                        } else {
+                            NotificationManager.INTERRUPTION_FILTER_ALL
+                        }
                         manager.setInterruptionFilter(restore)
-                        appEnabledDnd = false
-                        previousInterruptionFilter = null
                     }
+                    appEnabledDnd = false
+                    previousInterruptionFilter = null
+                    dndPrefs.edit()
+                        .putBoolean("app_enabled_dnd", false)
+                        .remove("prev_filter")
+                        .apply()
                     true
                 }
             } catch (_: Exception) {

@@ -24,6 +24,8 @@ export function M3PickerField({
   onClick,
   className = '',
   compact = false,
+  error,
+  required = false,
 }: {
   label?: string;
   value: string;
@@ -31,43 +33,68 @@ export function M3PickerField({
   onClick: () => void;
   className?: string;
   compact?: boolean;
+  error?: string;
+  required?: boolean;
 }) {
+  const hasError = Boolean(error);
   return (
-    <button
-      type="button"
-      onClick={() => {
-        triggerHaptic('tap', 8);
-        onClick();
-      }}
-      className={`w-full text-left flex items-center justify-between gap-2 transition-all press-scale ${
-        compact ? 'px-3 py-2 rounded-2xl' : 'px-3.5 py-2.5 rounded-[18px]'
-      } ${className}`}
-      style={{
-        backgroundColor: 'var(--m3-surface-container-highest)',
-        color: 'var(--m3-on-surface)',
-      }}
-    >
-      <div className="min-w-0 flex-1">
-        {label && (
+    <div className="space-y-1">
+      <button
+        type="button"
+        onClick={() => {
+          triggerHaptic('tap', 8);
+          onClick();
+        }}
+        className={`w-full text-left flex items-center justify-between gap-2 transition-all press-scale ${
+          compact ? 'px-3 py-2 rounded-2xl' : 'px-3.5 py-2.5 rounded-[18px]'
+        } ${className}`}
+        style={{
+          backgroundColor: hasError
+            ? 'var(--m3-error-container)'
+            : 'var(--m3-surface-container-highest)',
+          color: hasError ? 'var(--m3-on-error-container)' : 'var(--m3-on-surface)',
+          boxShadow: hasError ? 'inset 0 0 0 1.5px var(--m3-error)' : 'none',
+        }}
+      >
+        <div className="min-w-0 flex-1">
+          {label && (
+            <span
+              className="text-[10.5px] font-medium block leading-tight mb-0.5"
+              style={{
+                color: hasError ? 'var(--m3-error)' : 'var(--m3-on-surface-variant)',
+              }}
+            >
+              {label}
+              {required && !value ? ' *' : ''}
+            </span>
+          )}
           <span
-            className="text-[10.5px] font-medium block leading-tight mb-0.5"
-            style={{color: 'var(--m3-on-surface-variant)'}}
+            className={`${compact ? 'text-[12px]' : 'text-[13.5px]'} font-semibold block truncate leading-snug`}
+            style={{
+              color: hasError
+                ? 'var(--m3-on-error-container)'
+                : value
+                ? 'var(--m3-on-surface)'
+                : 'var(--m3-on-surface-variant)',
+            }}
           >
-            {label}
+            {value || placeholder}
           </span>
-        )}
-        <span
-          className={`${compact ? 'text-[12px]' : 'text-[13.5px]'} font-semibold block truncate leading-snug`}
-          style={{color: value ? 'var(--m3-on-surface)' : 'var(--m3-on-surface-variant)'}}
+        </div>
+        <ChevronDown
+          className="w-4 h-4 shrink-0 opacity-65"
+          style={{color: hasError ? 'var(--m3-error)' : 'var(--m3-on-surface-variant)'}}
+        />
+      </button>
+      {hasError && (
+        <p
+          className="text-[11px] font-semibold px-1.5 leading-tight"
+          style={{color: 'var(--m3-error)'}}
         >
-          {value || placeholder}
-        </span>
-      </div>
-      <ChevronDown
-        className="w-4 h-4 shrink-0 opacity-65"
-        style={{color: 'var(--m3-on-surface-variant)'}}
-      />
-    </button>
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
 

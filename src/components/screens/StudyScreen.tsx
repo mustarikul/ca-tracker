@@ -386,21 +386,19 @@ export function StudyScreen({
   const dndNeedsAccess = isNativeAndroid && !dndGranted;
   const modeLabel = ft.mode === 'deepWork' ? 'Deep Flow' : 'Stopwatch';
 
-  // Link Quiet Mode to real Android Do Not Disturb whenever permission is granted
+  // Link Quiet Mode to real Android Do Not Disturb strictly while a timer is running
   useEffect(() => {
     if (!isNativeAndroid || !dndGranted || !window.CATrackerBridge?.setDndEnabled) return;
-    if (quietMode) {
-      window.CATrackerBridge.setDndEnabled(true);
-    } else {
-      window.CATrackerBridge.setDndEnabled(false);
-    }
-  }, [quietMode, isNativeAndroid, dndGranted]);
+    const shouldEnable = quietMode && anyTimerRunning;
+    window.CATrackerBridge.setDndEnabled(shouldEnable);
+  }, [quietMode, anyTimerRunning, isNativeAndroid, dndGranted]);
 
   const handleToggleQuietMode = () => {
     const next = !quietMode;
     onSetStudyDndEnabled(next);
     if (isNativeAndroid && dndGranted) {
-      window.CATrackerBridge?.setDndEnabled?.(next);
+      // Turning off always stops system DND immediately, even if paused or reopened after closing
+      window.CATrackerBridge?.setDndEnabled?.(next ? anyTimerRunning : false);
     }
   };
 
@@ -1059,7 +1057,13 @@ export function StudyScreen({
                   }}
                 >
                   <Moon className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{quietMode ? 'Quiet mode on' : 'Quiet mode'}</span>
+                  <span className="truncate">
+                    {!quietMode
+                      ? 'Quiet mode'
+                      : anyTimerRunning
+                      ? 'Quiet mode active'
+                      : 'Quiet mode armed'}
+                  </span>
                 </button>
 
                 <button

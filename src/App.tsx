@@ -236,6 +236,21 @@ export default function App() {
     };
   }, [activeTab, needsOnboarding]);
 
+  // Authoritative Quiet Mode / DND lifecycle across the entire app:
+  // DND stays active ONLY when Quiet Mode is enabled AND a timer (Deep Focus / Stopwatch) is running.
+  const anyFocusTimerRunning = Boolean(
+    store.state.focusTimers?.deepWork?.running ||
+      store.state.focusTimers?.stopwatch?.running ||
+      store.state.focusTimer.running
+  );
+  useEffect(() => {
+    if (!isNativeAndroid || !window.CATrackerBridge?.setDndEnabled) return;
+    const hasAccess = Boolean(window.CATrackerBridge.hasDndPermission?.());
+    if (!hasAccess) return;
+    const shouldBeOn = Boolean(store.state.studyDndEnabled) && anyFocusTimerRunning;
+    window.CATrackerBridge.setDndEnabled(shouldBeOn);
+  }, [isNativeAndroid, store.state.studyDndEnabled, anyFocusTimerRunning]);
+
   // Listen for native Android widget deep-link tab routing
   useEffect(() => {
     const onOpenTab = (ev: Event) => {
@@ -440,6 +455,9 @@ export default function App() {
           onToggleArticleshipConfirm={store.toggleArticleshipConfirm}
           onUpdateSessionDate={store.updateUpcomingSessionDate}
           onUpdateSession={store.updateExamSession}
+          onCreateUpcomingSession={(name, startDate) => {
+            store.addExamSession(name, startDate, true);
+          }}
           onOpenSessionsResults={() => {
             setSessionsInitialTab('results');
             navigateTab('sessions');

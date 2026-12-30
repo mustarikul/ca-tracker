@@ -8,8 +8,10 @@ import {
   Clock,
   Copy,
   Pencil,
+  Plus,
   Settings2,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react';
 import {ICAB_PAPERS, PAPER_BY_ID} from '../../data/icabCurriculum';
 import {triggerHaptic} from '../../utils/haptics';
@@ -33,7 +35,6 @@ import {
 } from '../m3/M3Controls';
 import {M3DatePickerSheet} from '../m3/M3DateTimePickers';
 import {M3AppIcon} from '../m3/M3Icon';
-import {M3EmptyState} from '../m3/M3EmptyState';
 import {StudyRhythmCard} from '../m3/StudyRhythmCard';
 
 interface JourneyScreenProps {
@@ -48,6 +49,7 @@ interface JourneyScreenProps {
     sessionId: string,
     patch: {name?: string; startDate?: string; endDate?: string; isUpcoming?: boolean}
   ) => void;
+  onCreateUpcomingSession: (name: string, startDate: string) => void;
   onOpenSessionsResults: () => void;
 }
 
@@ -60,6 +62,7 @@ export function JourneyScreen({
   onToggleArticleshipConfirm,
   onUpdateSessionDate,
   onUpdateSession,
+  onCreateUpcomingSession,
   onOpenSessionsResults,
 }: JourneyScreenProps) {
   const [now, setNow] = useState(() => new Date());
@@ -68,11 +71,14 @@ export function JourneyScreen({
   const [startDraft, setStartDraft] = useState(state.articleship.startDate);
   const [endDraft, setEndDraft] = useState(state.articleship.endDate);
   const [pickingDate, setPickingDate] = useState<
-    null | 'artStart' | 'artEnd' | 'session'
+    null | 'artStart' | 'artEnd' | 'session' | 'newSession'
   >(null);
   const [editingUpcomingOpen, setEditingUpcomingOpen] = useState(false);
   const [upcomingNameDraft, setUpcomingNameDraft] = useState('');
   const [upcomingStartDraft, setUpcomingStartDraft] = useState('');
+  const [creatingUpcomingOpen, setCreatingUpcomingOpen] = useState(false);
+  const [newUpcomingName, setNewUpcomingName] = useState('');
+  const [newUpcomingDate, setNewUpcomingDate] = useState('');
   const [profileSheetOpen, setProfileSheetOpen] = useState(false);
   const [regCopied, setRegCopied] = useState(false);
 
@@ -536,23 +542,28 @@ export function JourneyScreen({
         </div>
       </section>
 
-      {/* Upcoming Session Expressive Hero (Always Editable · Start Date Only) */}
+      {/* Distinctive Next Exam Session Expressive Hero (Warm Tertiary Accent) */}
       {upcomingSession && countdown && (
         <section
-          className="rounded-[32px] p-5 space-y-4 relative overflow-hidden"
+          className="rounded-[32px] p-5 space-y-4 relative overflow-hidden shadow-sm"
           style={{
-            backgroundColor: upcomingEnded
-              ? 'var(--m3-tertiary-container)'
-              : 'var(--m3-surface-container-low)',
-            color: upcomingEnded ? 'var(--m3-on-tertiary-container)' : 'var(--m3-on-surface)',
+            backgroundColor: 'var(--m3-tertiary-container)',
+            color: 'var(--m3-on-tertiary-container)',
+            boxShadow: 'inset 0 0 0 1.5px color-mix(in srgb, var(--m3-tertiary) 26%, transparent)',
           }}
         >
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-[11.5px] font-semibold opacity-75">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold mb-1.5"
+                style={{
+                  backgroundColor: 'var(--m3-tertiary)',
+                  color: 'var(--m3-on-tertiary)',
+                }}
+              >
+                <Calendar className="w-3 h-3" />
                 {upcomingEnded ? 'Session started' : 'Next exam session'}
-              </p>
-              <h2 className="text-[22px] font-extrabold tracking-tight font-display leading-tight mt-0.5 truncate">
+              </div>
+              <h2 className="text-[23px] font-extrabold tracking-tight font-display leading-tight truncate">
                 {upcomingSession.name}
               </h2>
             </div>
@@ -565,10 +576,8 @@ export function JourneyScreen({
                 }}
                 className="h-8 px-3 rounded-full text-[11px] font-bold flex items-center gap-1.5 press-scale shrink-0 tabular-nums-expressive"
                 style={{
-                  backgroundColor: upcomingEnded
-                    ? 'rgba(255,255,255,0.45)'
-                    : 'var(--m3-surface-container-high)',
-                  color: 'var(--m3-on-surface)',
+                  backgroundColor: 'rgba(255,255,255,0.42)',
+                  color: 'var(--m3-on-tertiary-container)',
                 }}
                 aria-label="Edit session start date"
               >
@@ -585,10 +594,8 @@ export function JourneyScreen({
                 }}
                 className="w-8 h-8 rounded-full flex items-center justify-center press-scale shrink-0"
                 style={{
-                  backgroundColor: upcomingEnded
-                    ? 'rgba(255,255,255,0.45)'
-                    : 'var(--m3-surface-container-high)',
-                  color: 'var(--m3-on-surface)',
+                  backgroundColor: 'rgba(255,255,255,0.42)',
+                  color: 'var(--m3-on-tertiary-container)',
                 }}
                 aria-label="Edit upcoming session"
               >
@@ -600,14 +607,16 @@ export function JourneyScreen({
           {!upcomingEnded ? (
             <div className="flex items-end justify-between gap-3">
               <div className="flex items-baseline gap-2.5 tabular-nums-expressive">
-                <span className="text-[50px] font-extrabold leading-none tracking-tight font-display">
+                <span className="text-[52px] font-extrabold leading-none tracking-tight font-display">
                   {countdown.days}
                 </span>
-                <span className="text-[14px] font-semibold opacity-75">days</span>
+                <span className="text-[14px] font-bold opacity-80">
+                  {countdown.days === 1 ? 'day left' : 'days left'}
+                </span>
               </div>
               <div
-                className="rounded-[18px] px-3.5 py-2 flex items-baseline gap-2 tabular-nums-expressive"
-                style={{backgroundColor: 'var(--m3-surface-container-high)'}}
+                className="rounded-[20px] px-3.5 py-2 flex items-baseline gap-2 tabular-nums-expressive"
+                style={{backgroundColor: 'rgba(255,255,255,0.38)'}}
               >
                 <span className="text-[17px] font-extrabold font-display leading-none">
                   {countdown.hours}h
@@ -626,8 +635,8 @@ export function JourneyScreen({
               }}
               className="w-full h-12 rounded-full text-[13.5px] font-bold flex items-center justify-center gap-2 press-scale shadow-sm"
               style={{
-                backgroundColor: 'var(--m3-primary)',
-                color: 'var(--m3-on-primary)',
+                backgroundColor: 'var(--m3-tertiary)',
+                color: 'var(--m3-on-tertiary)',
               }}
             >
               <CheckCircle2 className="w-4 h-4" />
@@ -635,16 +644,16 @@ export function JourneyScreen({
             </button>
           )}
 
-          <div className="space-y-2.5 pt-0.5">
-            <div className="flex items-center justify-between text-[12px] px-0.5">
-              <span className="font-semibold opacity-75">
+          <div className="space-y-2.5 pt-0.5 border-t border-current/12">
+            <div className="flex items-center justify-between text-[12px] px-0.5 pt-2">
+              <span className="font-bold opacity-80">
                 Target papers ({sortedUpcomingEntries.length})
               </span>
               <button
                 type="button"
                 onClick={() => onNavigate('sessions')}
-                className="font-bold"
-                style={{color: 'var(--m3-primary)'}}
+                className="font-extrabold underline-offset-2 hover:underline"
+                style={{color: 'var(--m3-on-tertiary-container)'}}
               >
                 Manage
               </button>
@@ -653,12 +662,10 @@ export function JourneyScreen({
               <button
                 type="button"
                 onClick={() => onNavigate('sessions')}
-                className="w-full rounded-[20px] p-4 text-left text-[12.5px] font-medium press-scale"
+                className="w-full rounded-[20px] p-3.5 text-left text-[12.5px] font-semibold press-scale"
                 style={{
-                  backgroundColor: upcomingEnded
-                    ? 'rgba(255,255,255,0.3)'
-                    : 'var(--m3-surface-container-high)',
-                  color: 'var(--m3-on-surface-variant)',
+                  backgroundColor: 'rgba(255,255,255,0.34)',
+                  color: 'var(--m3-on-tertiary-container)',
                 }}
               >
                 No target papers picked yet. Tap Manage to add papers.
@@ -671,11 +678,11 @@ export function JourneyScreen({
                   const totalCount = sortedUpcomingEntries.length;
                   const rowRadius =
                     totalCount === 1
-                      ? 'rounded-[24px]'
+                      ? 'rounded-[22px]'
                       : idx === 0
-                      ? 'rounded-t-[24px] rounded-b-[10px]'
+                      ? 'rounded-t-[22px] rounded-b-[10px]'
                       : idx === totalCount - 1
-                      ? 'rounded-t-[10px] rounded-b-[24px]'
+                      ? 'rounded-t-[10px] rounded-b-[22px]'
                       : 'rounded-[10px]';
                   const prep = state.paperPrep[p.id];
                   const breakdown = computePaperProgress(
@@ -690,10 +697,10 @@ export function JourneyScreen({
                     .reduce((sum, l) => sum + l.durationMinutes, 0);
                   const hasFlag = Boolean(entry.provisional || entry.eligibilityOverrideReason);
                   const ringColor = hasFlag
-                    ? 'var(--m3-tertiary)'
+                    ? 'var(--m3-error)'
                     : breakdown.totalPct >= 100
                     ? 'var(--m3-success)'
-                    : 'var(--m3-primary)';
+                    : 'var(--m3-tertiary)';
                   const attempts = statuses[p.id]?.attempts || 0;
 
                   return (
@@ -706,9 +713,8 @@ export function JourneyScreen({
                       }}
                       className={`w-full text-left ${rowRadius} p-3 flex items-center gap-3 press-scale transition-all`}
                       style={{
-                        backgroundColor: upcomingEnded
-                          ? 'rgba(255,255,255,0.34)'
-                          : 'var(--m3-surface-container-high)',
+                        backgroundColor: 'rgba(255,255,255,0.38)',
+                        color: 'var(--m3-on-tertiary-container)',
                       }}
                     >
                       <M3RadialProgress
@@ -716,7 +722,7 @@ export function JourneyScreen({
                         size={42}
                         strokeWidth={4.5}
                         color={ringColor}
-                        trackColor="var(--m3-surface-container-highest)"
+                        trackColor="rgba(0,0,0,0.12)"
                       >
                         <span className="text-[9.5px] font-extrabold tabular-nums-expressive">
                           {p.studyComingSoon ? '—' : `${Math.round(breakdown.totalPct)}%`}
@@ -727,10 +733,7 @@ export function JourneyScreen({
                         <div className="text-[13.5px] font-bold leading-snug break-words">
                           {p.name}
                         </div>
-                        <div
-                          className="text-[11px] font-medium flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums-expressive"
-                          style={{color: 'var(--m3-on-surface-variant)'}}
-                        >
+                        <div className="text-[11px] font-semibold opacity-80 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums-expressive">
                           <span>{p.level}</span>
                           <span aria-hidden="true">·</span>
                           <span>
@@ -752,8 +755,7 @@ export function JourneyScreen({
                       </div>
 
                       <ChevronRight
-                        className="w-4 h-4 opacity-50 shrink-0"
-                        style={{color: 'var(--m3-on-surface-variant)'}}
+                        className="w-4 h-4 opacity-60 shrink-0"
                         aria-hidden="true"
                       />
                     </button>
@@ -765,16 +767,75 @@ export function JourneyScreen({
         </section>
       )}
 
+      {/* Attention-Seeking Prompt When Next Exam Session Is Not Set */}
       {!upcomingSession && (
-        <M3EmptyState
-          compact
-          icon={<Calendar className="w-5 h-5" />}
-          title="No upcoming session yet"
-          description="Schedule your next ICAB sitting to start the countdown and pick target papers."
-          actionLabel="Set up session"
-          actionIcon={<ArrowRight className="w-3.5 h-3.5" />}
-          onAction={() => onNavigate('sessions')}
-        />
+        <section
+          className="rounded-[32px] p-5 space-y-4 relative overflow-hidden animate-m3-attention"
+          style={{
+            backgroundColor: 'var(--m3-tertiary-container)',
+            color: 'var(--m3-on-tertiary-container)',
+            boxShadow: 'inset 0 0 0 2px color-mix(in srgb, var(--m3-tertiary) 45%, transparent)',
+          }}
+        >
+          <div className="flex items-start gap-3.5">
+            <div
+              className="w-12 h-12 rounded-[18px] flex items-center justify-center shrink-0 animate-m3-breathe"
+              style={{
+                backgroundColor: 'var(--m3-tertiary)',
+                color: 'var(--m3-on-tertiary)',
+              }}
+            >
+              <Sparkles className="w-6 h-6" />
+            </div>
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="inline-flex items-center gap-1 text-[10.5px] font-extrabold uppercase tracking-wider opacity-85">
+                Action needed
+              </div>
+              <h2 className="text-[19px] font-extrabold font-display leading-tight">
+                Select your next exam session
+              </h2>
+              <p className="text-[12.5px] font-medium leading-snug opacity-85">
+                Set your upcoming ICAB sitting to activate your live countdown, widget tracker, and target paper checklist.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('confirm', 12);
+                const nowYear = new Date().getFullYear();
+                const defaultIso = `${nowYear + (new Date().getMonth() >= 10 ? 1 : 0)}-11-01`;
+                setNewUpcomingName('');
+                setNewUpcomingDate(defaultIso);
+                setCreatingUpcomingOpen(true);
+              }}
+              className="flex-1 h-12 rounded-full text-[13.5px] font-bold flex items-center justify-center gap-2 press-scale shadow-sm"
+              style={{
+                backgroundColor: 'var(--m3-tertiary)',
+                color: 'var(--m3-on-tertiary)',
+              }}
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              Set next exam session
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('tap', 8);
+                onNavigate('sessions');
+              }}
+              className="h-12 px-4 rounded-full text-[12.5px] font-bold press-scale shrink-0"
+              style={{
+                backgroundColor: 'rgba(255,255,255,0.4)',
+                color: 'var(--m3-on-tertiary-container)',
+              }}
+            >
+              Sessions
+            </button>
+          </div>
+        </section>
       )}
 
       {/* Harmonious Material 3 Expressive Study Hours Card */}
@@ -1058,6 +1119,85 @@ export function JourneyScreen({
           }
         }}
       />
+      <M3DatePickerSheet
+        open={pickingDate === 'newSession'}
+        onClose={() => setPickingDate(null)}
+        title="Next exam session start date"
+        value={newUpcomingDate || todayISO()}
+        onConfirm={(iso) => setNewUpcomingDate(iso)}
+      />
+
+      {/* Quick Create Upcoming Session Sheet from Journey Attention Prompt */}
+      <PhoneBottomSheet
+        open={creatingUpcomingOpen}
+        onClose={() => setCreatingUpcomingOpen(false)}
+        title="Set next exam session"
+        subtitle="Also adds this sitting to your universal session list"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setCreatingUpcomingOpen(false)}
+              className="px-4 py-2 text-sm font-medium rounded-full"
+              style={{color: 'var(--m3-primary)'}}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={!newUpcomingName.trim() || !newUpcomingDate}
+              onClick={() => {
+                if (!newUpcomingName.trim() || !newUpcomingDate) return;
+                triggerHaptic('confirm', 12);
+                onCreateUpcomingSession(newUpcomingName.trim(), newUpcomingDate);
+                setCreatingUpcomingOpen(false);
+              }}
+              className="px-5 py-2 text-sm font-bold rounded-full press-scale disabled:opacity-45"
+              style={{backgroundColor: 'var(--m3-primary)', color: 'var(--m3-on-primary)'}}
+            >
+              Save session
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3 py-1">
+          <div className="space-y-1">
+            <label
+              className="text-[11px] font-semibold px-1 block"
+              style={{color: 'var(--m3-on-surface-variant)'}}
+            >
+              Session name
+            </label>
+            <input
+              type="text"
+              value={newUpcomingName}
+              onChange={(e) => setNewUpcomingName(e.target.value)}
+              placeholder="e.g., May–Jun 2027"
+              className="w-full h-11 px-4 rounded-[18px] text-[13.5px] font-semibold outline-none"
+              style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('tap', 8);
+              setPickingDate('newSession');
+            }}
+            className="w-full text-left p-3.5 rounded-[20px] flex items-center justify-between press-scale"
+            style={{backgroundColor: 'var(--m3-surface-container-highest)'}}
+          >
+            <div>
+              <span className="text-[10.5px] block" style={{color: 'var(--m3-on-surface-variant)'}}>
+                Session start date
+              </span>
+              <span className="text-[13.5px] font-bold tabular-nums-expressive">
+                {newUpcomingDate ? formatDisplayDate(newUpcomingDate) : 'Pick start date'}
+              </span>
+            </div>
+            <Calendar className="w-4 h-4 opacity-70" />
+          </button>
+        </div>
+      </PhoneBottomSheet>
 
       {/* Always-Editable Active Upcoming Session Sheet (Start Date Only) */}
       <PhoneBottomSheet

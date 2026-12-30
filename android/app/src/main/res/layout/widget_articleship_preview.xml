@@ -4,19 +4,20 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
+    android:gravity="center_vertical"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:padding="12dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="top"
+        android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="12dp"
+            android:layout_marginEnd="10dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -25,27 +26,25 @@
                 android:layout_height="wrap_content"
                 android:text="Articleship"
                 android:textColor="@color/widget_on_primary_muted"
-                android:textSize="11sp"
+                android:textSize="10.5sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="ICAB Training Period"
                 android:textColor="@color/widget_on_primary"
-                android:textSize="16sp"
+                android:textSize="15.5sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
                 android:text="Jan 2025 – Jan 2028"
                 android:textColor="@color/widget_on_primary_muted"
-                android:textSize="11sp" />
+                android:textSize="10.5sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -61,7 +60,7 @@
                 android:includeFontPadding="false"
                 android:text="462"
                 android:textColor="@color/widget_on_primary"
-                android:textSize="32sp"
+                android:textSize="30sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -69,16 +68,15 @@
                 android:layout_height="wrap_content"
                 android:text="days left"
                 android:textColor="@color/widget_on_primary_muted"
-                android:textSize="11sp"
+                android:textSize="10.5sp"
                 android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Static crisp pill progress bar for picker preview -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="12dp"
-        android:layout_marginTop="14dp"
+        android:layout_height="10dp"
+        android:layout_marginTop="8dp"
         android:background="@drawable/widget_pill_overlay"
         android:orientation="horizontal">
 
@@ -97,70 +95,22 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="3dp"
         android:orientation="horizontal">
 
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Start"
-            android:textColor="@color/widget_on_primary"
-            android:textSize="10sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:gravity="center"
-            android:text="Year 1"
-            android:textColor="@color/widget_on_primary"
-            android:textSize="10sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:gravity="center"
-            android:text="Year 2"
-            android:textColor="@color/widget_on_primary_muted"
-            android:textSize="10sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:gravity="end"
-            android:text="Finish"
-            android:textColor="@color/widget_on_primary_muted"
-            android:textSize="10sp"
-            android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Start" android:textColor="@color/widget_on_primary" android:textSize="9.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:text="Year 1" android:textColor="@color/widget_on_primary" android:textSize="9.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:text="Year 2" android:textColor="@color/widget_on_primary_muted" android:textSize="9.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="end" android:text="Finish" android:textColor="@color/widget_on_primary_muted" android:textSize="9.5sp" android:textStyle="bold" />
     </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="5dp"
         android:orientation="horizontal">
 
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="58% elapsed"
-            android:textColor="@color/widget_on_primary"
-            android:textSize="11.5sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="633 / 1095 days"
-            android:textColor="@color/widget_on_primary_muted"
-            android:textSize="11.5sp"
-            android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="58% elapsed" android:textColor="@color/widget_on_primary" android:textSize="10.5sp" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="633 / 1095 days" android:textColor="@color/widget_on_primary_muted" android:textSize="10.5sp" android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>
