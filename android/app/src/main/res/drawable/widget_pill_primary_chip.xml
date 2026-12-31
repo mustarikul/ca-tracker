@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <!-- Opaque chip so SRC_ATOP background tinting preserves sharp pill corners -->
-    <solid android:color="@color/widget_surface_high" />
+    <solid android:color="@color/widget_bg_primary" />
     <corners android:radius="999dp" />
 </shape>

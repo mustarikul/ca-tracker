@@ -1,27 +1,74 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Material 3 Expressive Dark Widget Tokens -->
-    <color name="widget_bg_primary">#5E0D13</color>
+    <!-- Default Dark Widget Tokens (Crimson) — used by previewLayout & fallback -->
+    <color name="widget_bg_primary">#7D0C12</color>
     <color name="widget_on_primary">#FFDAD6</color>
-    <color name="widget_on_primary_muted">#E7B2AC</color>
+    <color name="widget_on_primary_muted">#F3B8B2</color>
+    <color name="widget_chip_on_primary">#94353A</color>
 
-    <color name="widget_bg_surface">#231A1A</color>
-    <color name="widget_surface_high">#312727</color>
-    <color name="widget_on_surface">#F3E5E3</color>
-    <color name="widget_on_surface_muted">#CBB4B2</color>
+    <color name="widget_bg_surface">#211919</color>
+    <color name="widget_surface_high">#302727</color>
+    <color name="widget_on_surface">#EFE0DE</color>
+    <color name="widget_on_surface_muted">#D8C2C0</color>
 
-    <color name="widget_bg_secondary">#3A2928</color>
-    <color name="widget_on_secondary">#F8DFDC</color>
-    <color name="widget_on_secondary_muted">#D2B7B4</color>
+    <color name="widget_bg_secondary">#5D3F3D</color>
+    <color name="widget_on_secondary">#FFDAD7</color>
+    <color name="widget_on_secondary_muted">#E0C4C1</color>
 
-    <color name="widget_bg_tertiary">#4F3B15</color>
+    <color name="widget_bg_tertiary">#594319</color>
     <color name="widget_on_tertiary">#FFE0A6</color>
     <color name="widget_on_tertiary_muted">#DEC391</color>
 
     <color name="widget_accent">#FFB4AB</color>
-    <color name="widget_success_bg">#0C4A33</color>
+    <color name="widget_on_accent">#690008</color>
+    <color name="widget_success_bg">#005136</color>
     <color name="widget_on_success">#B5F0D0</color>
     <color name="widget_success">#8ED5B1</color>
-    <color name="widget_track">#3C302F</color>
-    <color name="widget_track_on_primary">#40FFFFFF</color>
+    <color name="widget_track">#3B3231</color>
+    <color name="widget_track_on_primary">#9E4549</color>
+
+    <!-- Per-palette Dark tokens matching src/data/colorThemes.ts -->
+    <color name="widget_ca_bg_primary">#7D0C12</color>
+    <color name="widget_ca_bg_surface">#211919</color>
+    <color name="widget_ca_chip_on_primary">#94353A</color>
+    <color name="widget_ca_bg_secondary">#5D3F3D</color>
+
+    <color name="widget_sys_bg_primary">#064B66</color>
+    <color name="widget_sys_on_primary">#C4E7FF</color>
+    <color name="widget_sys_on_primary_muted">#94CDF0</color>
+    <color name="widget_sys_chip_on_primary">#286882</color>
+    <color name="widget_sys_bg_surface">#181C20</color>
+    <color name="widget_sys_surface_high">#262A2F</color>
+    <color name="widget_sys_on_surface">#E0E3E7</color>
+    <color name="widget_sys_on_surface_muted">#C1C7CE</color>
+    <color name="widget_sys_bg_secondary">#374955</color>
+    <color name="widget_sys_on_secondary">#D1E5F4</color>
+    <color name="widget_sys_accent">#94CDF0</color>
+    <color name="widget_sys_on_accent">#00344A</color>
+    <color name="widget_sys_track">#31353A</color>
+
+    <color name="widget_iris_bg_primary">#412DB8</color>
+    <color name="widget_iris_bg_surface">#1B1923</color>
+    <color name="widget_iris_chip_on_primary">#5E4DC6</color>
+    <color name="widget_iris_bg_secondary">#47435D</color>
+
+    <color name="widget_ocean_bg_primary">#0842A0</color>
+    <color name="widget_ocean_bg_surface">#161B23</color>
+    <color name="widget_ocean_chip_on_primary">#2E5FB2</color>
+    <color name="widget_ocean_bg_secondary">#39485D</color>
+
+    <color name="widget_forest_bg_primary">#00522F</color>
+    <color name="widget_forest_bg_surface">#151D18</color>
+    <color name="widget_forest_chip_on_primary">#246E4E</color>
+    <color name="widget_forest_bg_secondary">#354B3C</color>
+
+    <color name="widget_terracotta_bg_primary">#783113</color>
+    <color name="widget_terracotta_bg_surface">#201814</color>
+    <color name="widget_terracotta_chip_on_primary">#8F5137</color>
+    <color name="widget_terracotta_bg_secondary">#5B4035</color>
+
+    <color name="widget_berry_bg_primary">#6F124F</color>
+    <color name="widget_berry_bg_surface">#20181D</color>
+    <color name="widget_berry_chip_on_primary">#87376C</color>
+    <color name="widget_berry_bg_secondary">#583E4E</color>
 </resources>

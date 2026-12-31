@@ -4,10 +4,12 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg_surface"
-    android:gravity="center_vertical"
+    android:clipToOutline="true"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:paddingHorizontal="14dp"
+    android:paddingVertical="8dp">
 
+    <!-- Header row -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -17,7 +19,6 @@
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -25,19 +26,26 @@
                 android:id="@+id/rhythm_eyebrow"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Study rhythm"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:letterSpacing="0.06"
+                android:maxLines="1"
+                android:text="STUDY RHYTHM"
                 android:textColor="@color/widget_on_surface_muted"
-                android:textSize="11sp"
+                android:textSize="9sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/rhythm_today_value"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:fontFamily="sans-serif-medium"
                 android:includeFontPadding="false"
+                android:maxLines="1"
                 android:text="0m today"
                 android:textColor="@color/widget_on_surface"
-                android:textSize="18sp"
+                android:textSize="16sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -46,30 +54,30 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/widget_pill_surface"
-            android:paddingStart="10dp"
-            android:paddingTop="4dp"
-            android:paddingEnd="10dp"
-            android:paddingBottom="4dp"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:paddingHorizontal="9dp"
+            android:paddingVertical="3dp"
             android:text="0d streak"
-            android:textColor="@color/widget_on_surface"
-            android:textSize="10.5sp"
+            android:textColor="@color/widget_on_secondary"
+            android:textSize="10sp"
             android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- 7-day expressive capsule chart (expands cleanly when resized taller; zero grey placeholder block) -->
     <ImageView
         android:id="@+id/rhythm_chart_img"
         android:layout_width="match_parent"
-        android:layout_height="52dp"
-        android:layout_marginTop="8dp"
-        android:contentDescription="@string/widget_rhythm_label"
-        android:scaleType="fitXY"
-        android:src="@drawable/widget_bar_pill_muted" />
+        android:layout_height="0dp"
+        android:layout_marginVertical="3dp"
+        android:layout_weight="1"
+        android:contentDescription="@null"
+        android:scaleType="fitCenter" />
 
+    <!-- Footer summary -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <TextView
@@ -77,18 +85,22 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="7d total: 0m"
+            android:fontFamily="sans-serif-medium"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text="7d: 0m"
             android:textColor="@color/widget_on_surface"
-            android:textSize="10.5sp"
+            android:textSize="10sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/rhythm_active_days"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="0/7 active days"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text="0/7 active"
             android:textColor="@color/widget_on_surface_muted"
-            android:textSize="10.5sp"
-            android:textStyle="bold" />
+            android:textSize="10sp" />
     </LinearLayout>
 </LinearLayout>

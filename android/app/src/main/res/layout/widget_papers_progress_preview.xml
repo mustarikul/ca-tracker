@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg_surface"
+    android:clipToOutline="true"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:padding="14dp">
+    android:paddingHorizontal="14dp"
+    android:paddingVertical="8dp">
 
     <FrameLayout
         android:layout_width="76dp"
@@ -14,11 +15,11 @@
         android:layout_marginEnd="12dp">
 
         <ImageView
-            android:layout_width="76dp"
-            android:layout_height="76dp"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
             android:contentDescription="@null"
             android:scaleType="fitCenter"
-            android:src="@drawable/widget_placeholder_ring" />
+            android:src="@drawable/widget_ring_preview" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -29,19 +30,20 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
                 android:includeFontPadding="false"
-                android:text="11/17"
+                android:text="10/17"
                 android:textColor="@color/widget_on_surface"
-                android:textSize="17sp"
+                android:textSize="15sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="65%"
-                android:textColor="@color/widget_accent"
-                android:textSize="9.5sp"
-                android:textStyle="bold" />
+                android:includeFontPadding="false"
+                android:text="passed"
+                android:textColor="@color/widget_on_surface_muted"
+                android:textSize="8.5sp" />
         </LinearLayout>
     </FrameLayout>
 
@@ -61,128 +63,49 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="CA qualification"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:text="CA Progress"
                 android:textColor="@color/widget_on_surface"
-                android:textSize="13sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/widget_pill_success"
-                android:paddingStart="8dp"
-                android:paddingTop="2dp"
-                android:paddingEnd="8dp"
-                android:paddingBottom="2dp"
+                android:fontFamily="sans-serif-medium"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="2dp"
                 android:text="Clean"
                 android:textColor="@color/widget_on_success"
-                android:textSize="9.5sp"
+                android:textSize="9sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="7dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="64dp"
-                android:layout_height="wrap_content"
-                android:text="Certificate"
-                android:textColor="@color/widget_on_surface_muted"
-                android:textSize="10sp"
-                android:textStyle="bold" />
-
-            <ProgressBar
-                style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="0dp"
-                android:layout_height="8dp"
-                android:layout_marginStart="6dp"
-                android:layout_marginEnd="6dp"
-                android:layout_weight="1"
-                android:max="100"
-                android:progress="100"
-                android:progressDrawable="@drawable/widget_progress_success" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="7/7"
-                android:textColor="@color/widget_on_surface"
-                android:textSize="10sp"
-                android:textStyle="bold" />
+        <!-- Certificate -->
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:orientation="horizontal">
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:includeFontPadding="false" android:text="Cert" android:textColor="@color/widget_on_surface_muted" android:textSize="9.5sp" android:textStyle="bold" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:text="7/7" android:textColor="@color/widget_on_surface" android:textSize="9.5sp" android:textStyle="bold" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="1.5dp" android:background="@drawable/widget_bar_track" android:orientation="horizontal" android:weightSum="7">
+            <ImageView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="7" android:background="@drawable/widget_bar_pill_success" android:contentDescription="@null" />
         </LinearLayout>
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="64dp"
-                android:layout_height="wrap_content"
-                android:text="Professional"
-                android:textColor="@color/widget_on_surface_muted"
-                android:textSize="10sp"
-                android:textStyle="bold" />
-
-            <ProgressBar
-                style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="0dp"
-                android:layout_height="8dp"
-                android:layout_marginStart="6dp"
-                android:layout_marginEnd="6dp"
-                android:layout_weight="1"
-                android:max="100"
-                android:progress="57"
-                android:progressDrawable="@drawable/widget_progress_accent" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="4/7"
-                android:textColor="@color/widget_on_surface"
-                android:textSize="10sp"
-                android:textStyle="bold" />
+        <!-- Professional -->
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3.5dp" android:orientation="horizontal">
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:includeFontPadding="false" android:text="Prof" android:textColor="@color/widget_on_surface_muted" android:textSize="9.5sp" android:textStyle="bold" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:text="3/7" android:textColor="@color/widget_on_surface" android:textSize="9.5sp" android:textStyle="bold" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="1.5dp" android:background="@drawable/widget_bar_track" android:orientation="horizontal" android:weightSum="7">
+            <ImageView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="3" android:background="@drawable/widget_bar_pill_accent" android:contentDescription="@null" />
         </LinearLayout>
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="64dp"
-                android:layout_height="wrap_content"
-                android:text="Advanced"
-                android:textColor="@color/widget_on_surface_muted"
-                android:textSize="10sp"
-                android:textStyle="bold" />
-
-            <ProgressBar
-                style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="0dp"
-                android:layout_height="8dp"
-                android:layout_marginStart="6dp"
-                android:layout_marginEnd="6dp"
-                android:layout_weight="1"
-                android:max="100"
-                android:progress="0"
-                android:progressDrawable="@drawable/widget_progress_accent" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="0/3"
-                android:textColor="@color/widget_on_surface"
-                android:textSize="10sp"
-                android:textStyle="bold" />
+        <!-- Advanced -->
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3.5dp" android:orientation="horizontal">
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:includeFontPadding="false" android:text="Adv" android:textColor="@color/widget_on_surface_muted" android:textSize="9.5sp" android:textStyle="bold" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:text="0/3" android:textColor="@color/widget_on_surface" android:textSize="9.5sp" android:textStyle="bold" />
         </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="1.5dp" android:background="@drawable/widget_bar_track" android:orientation="horizontal" android:weightSum="3" />
     </LinearLayout>
 </LinearLayout>

@@ -292,8 +292,9 @@ class MainActivity : AppCompatActivity() {
         val newNightMode = newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK
         if (newNightMode != lastNightMode) {
             lastNightMode = newNightMode
-            // Immediately refresh home screen widget bitmaps for the new Light/Dark palette
+            // Immediately refresh home screen widgets & picker previews for the new Light/Dark palette
             WidgetHelper.refreshAll(this)
+            WidgetHelper.maybePushGeneratedPreviews(this, force = true)
         }
     }
 
@@ -868,8 +869,19 @@ class MainActivity : AppCompatActivity() {
                         .putInt("papers_failures", p.optInt("failures", 0).coerceAtLeast(0))
                 }
 
+                val prevPalette = prefs.getString("theme_palette", "")
+                val prevMode = prefs.getString("theme_mode", "")
+                val prevIsDark = prefs.getBoolean("theme_isDark", false)
+                val nextThemeObj = root.optJSONObject("theme")
+                val themeChanged = nextThemeObj != null && (
+                    nextThemeObj.optString("palette", "ca") != prevPalette ||
+                        nextThemeObj.optString("mode", "system") != prevMode ||
+                        nextThemeObj.optBoolean("isDark", false) != prevIsDark
+                    )
+
                 editor.commit()
                 WidgetHelper.refreshAll(this@MainActivity)
+                WidgetHelper.maybePushGeneratedPreviews(this@MainActivity, force = themeChanged)
             } catch (e: Exception) {
                 Log.e("CATrackerWidget", "syncAllWidgets failed", e)
             }
