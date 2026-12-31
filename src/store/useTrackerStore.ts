@@ -9,6 +9,7 @@ import {
   ExamSessionRecord,
   FocusMode,
   FocusModeClock,
+  FontSizeOption,
   ICABGrade,
   PaperPrepState,
   SessionEntryStatus,
@@ -308,6 +309,7 @@ export function createInitialSeedState(): TrackerState {
     studyDndEnabled: false,
     themeMode: 'system',
     colorPalette: 'ca',
+    fontSize: 'default',
     hapticsEnabled: true,
     iconShape: 'cookie',
     releaseConfig: {
@@ -483,6 +485,12 @@ export function migrateState(raw: unknown): TrackerState {
         ? candidate.themeMode
         : 'system',
     colorPalette: isValidColorPalette(candidate.colorPalette) ? candidate.colorPalette : 'ca',
+    fontSize:
+      candidate.fontSize === 'small' ||
+      candidate.fontSize === 'large' ||
+      candidate.fontSize === 'default'
+        ? candidate.fontSize
+        : 'default',
     hapticsEnabled: true, // Always enabled by default — cannot be disabled
     iconShape: 'cookie',
     releaseConfig: {
@@ -541,6 +549,7 @@ export function useTrackerStore() {
       const shouldDark = state.themeMode === 'dark' || (state.themeMode === 'system' && prefersDark);
       root.classList.toggle('dark', shouldDark);
       root.setAttribute('data-palette', state.colorPalette);
+      root.setAttribute('data-font-scale', state.fontSize);
 
       // Clear previous dynamic inline overrides
       for (const k of DYNAMIC_VAR_KEYS) {
@@ -584,7 +593,7 @@ export function useTrackerStore() {
     };
     mq.addEventListener('change', listener);
     return () => mq.removeEventListener('change', listener);
-  }, [state.themeMode, state.colorPalette]);
+  }, [state.themeMode, state.colorPalette, state.fontSize]);
 
   const update = useCallback((fn: (prev: TrackerState) => TrackerState) => {
     setState((prev) => {
@@ -2105,6 +2114,14 @@ export function useTrackerStore() {
     [update]
   );
 
+  const setFontSize = useCallback(
+    (fontSize: FontSizeOption) => {
+      triggerHaptic('tap', 10);
+      update((prev) => ({...prev, fontSize}));
+    },
+    [update]
+  );
+
   const updateReleaseConfig = useCallback(
     (patch: Partial<TrackerState['releaseConfig']>) =>
       update((prev) => ({...prev, releaseConfig: {...prev.releaseConfig, ...patch}})),
@@ -2212,6 +2229,7 @@ export function useTrackerStore() {
     setStudyDndEnabled,
     setThemeMode,
     setColorPalette,
+    setFontSize,
     updateReleaseConfig,
     exportJson,
     importJson,

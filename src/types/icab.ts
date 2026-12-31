@@ -8,6 +8,8 @@ export type SessionEntryStatus = 'planned' | 'pending' | 'graded';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
+export type FontSizeOption = 'small' | 'default' | 'large';
+
 export type ColorPalette =
   | 'ca'
   | 'system'
@@ -252,6 +254,7 @@ export interface TrackerState {
   /** Theme & interaction preferences (motion is always Expressive) */
   themeMode: ThemeMode;
   colorPalette: ColorPalette;
+  fontSize: FontSizeOption;
   hapticsEnabled: boolean;
   iconShape: WidgetIconShape;
   releaseConfig: ReleaseConfig;

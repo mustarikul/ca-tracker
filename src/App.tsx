@@ -55,6 +55,7 @@ export default function App() {
   const [updateDownloadedBytes, setUpdateDownloadedBytes] = useState(0);
   const [updateTotalBytes, setUpdateTotalBytes] = useState(0);
   const [updateStatusMsg, setUpdateStatusMsg] = useState<string | null>(null);
+  const [widgetSyncTick, setWidgetSyncTick] = useState(0);
   const needsOnboarding = !store.state.articleship.hasCompletedOnboarding;
 
   const isNativeAndroid =
@@ -267,11 +268,19 @@ export default function App() {
     return () => window.removeEventListener('catracker-open-tab', onOpenTab);
   }, [needsOnboarding]);
 
-  // Sync all 4 live home screen widgets to native Android SharedPreferences
+  // Allow native Android lifecycle hooks (onResume / onPageFinished) to request an immediate widget sync
   useEffect(() => {
-    const syncAll = window.CATrackerBridge?.syncAllWidgets;
-    const syncLegacy = window.CATrackerBridge?.syncWidget;
-    if (!syncAll && !syncLegacy) return;
+    const onRequestSync = () => setWidgetSyncTick((n) => n + 1);
+    window.addEventListener('catracker-request-widget-sync', onRequestSync);
+    return () => window.removeEventListener('catracker-request-widget-sync', onRequestSync);
+  }, []);
+
+  // Sync all 4 live home screen widgets to native Android SharedPreferences.
+  // CRITICAL: Always invoke @JavascriptInterface methods directly on window.CATrackerBridge;
+  // detaching them into local variables throws "Illegal invocation" in Android WebView.
+  useEffect(() => {
+    const bridge = typeof window !== 'undefined' ? window.CATrackerBridge : undefined;
+    if (!bridge || (!bridge.syncAllWidgets && !bridge.syncWidget)) return;
 
     const now = new Date();
     const art = computeArticleshipSummary(store.state.articleship, now);
@@ -284,7 +293,12 @@ export default function App() {
         : art.status === 'endedPending'
         ? 'ended'
         : 'days left';
-    const dates = `${formatShortDate(store.state.articleship.startDate)} – ${formatDisplayDate(store.state.articleship.endDate)}`;
+    const hasArtDates = Boolean(
+      store.state.articleship.startDate && store.state.articleship.endDate
+    );
+    const dates = hasArtDates
+      ? `${formatShortDate(store.state.articleship.startDate)} – ${formatDisplayDate(store.state.articleship.endDate)}`
+      : 'Open app to set dates';
     const statusText =
       art.status === 'completed' ? 'Completed' : `${Math.round(art.progressPct)}% elapsed`;
 
@@ -404,61 +418,60 @@ export default function App() {
       store.state.themeMode === 'dark' || (store.state.themeMode === 'system' && prefersDark);
 
     try {
-      if (syncAll) {
-        syncAll(
-          JSON.stringify({
-            theme: {
-              palette: store.state.colorPalette,
-              mode: store.state.themeMode,
-              isDark,
-              light: lightTokens,
-              dark: darkTokens,
-            },
-            articleship: {
-              firm: store.state.articleship.firmName || 'ICAB Training Period',
-              dates,
-              startDateIso: store.state.articleship.startDate || '',
-              endDateIso: store.state.articleship.endDate || '',
-              confirmedComplete: Boolean(store.state.articleship.confirmedComplete),
-              daysValue: daysVal,
-              daysLabel,
-              progressPct: art.progressPct,
-              statusText,
-              elapsedDays: art.elapsedDays,
-              totalDays: art.totalDays,
-            },
-            exam: {
-              hasSession: Boolean(upcoming),
-              name: upcoming?.name || 'No sitting scheduled',
-              dateLabel: upcoming?.startDate ? formatShortDate(upcoming.startDate) : 'Date TBA',
-              startDateIso: upcoming?.startDate || '',
-              daysLeft: countdown ? countdown.days : 0,
-              ended: Boolean(countdown?.isPast),
-              targetCount: upcoming?.entries.length || 0,
-            },
-            rhythm: {
-              todayIso: todayStr,
-              todayMins: minsByDate.get(todayStr) || 0,
-              weekMins,
-              streak,
-              activeDays,
-              days,
-            },
-            papers: {
-              passed,
-              total: ICAB_PAPERS.length,
-              certDone: cert.done,
-              certTotal: cert.total,
-              profDone: prof.done,
-              profTotal: prof.total,
-              advDone: adv.done,
-              advTotal: adv.total,
-              failures,
-            },
-          })
-        );
-      } else if (syncLegacy) {
-        syncLegacy(
+      const payload = JSON.stringify({
+        theme: {
+          palette: store.state.colorPalette,
+          mode: store.state.themeMode,
+          isDark,
+          light: lightTokens,
+          dark: darkTokens,
+        },
+        articleship: {
+          firm: store.state.articleship.firmName || 'ICAB Training Period',
+          dates,
+          startDateIso: store.state.articleship.startDate || '',
+          endDateIso: store.state.articleship.endDate || '',
+          confirmedComplete: Boolean(store.state.articleship.confirmedComplete),
+          daysValue: daysVal,
+          daysLabel,
+          progressPct: art.progressPct,
+          statusText,
+          elapsedDays: art.elapsedDays,
+          totalDays: art.totalDays,
+        },
+        exam: {
+          hasSession: Boolean(upcoming),
+          name: upcoming?.name || 'No sitting scheduled',
+          dateLabel: upcoming?.startDate ? formatShortDate(upcoming.startDate) : 'Date TBA',
+          startDateIso: upcoming?.startDate || '',
+          daysLeft: countdown ? countdown.days : 0,
+          ended: Boolean(countdown?.isPast),
+          targetCount: upcoming?.entries.length || 0,
+        },
+        rhythm: {
+          todayIso: todayStr,
+          todayMins: minsByDate.get(todayStr) || 0,
+          weekMins,
+          streak,
+          activeDays,
+          days,
+        },
+        papers: {
+          passed,
+          total: ICAB_PAPERS.length,
+          certDone: cert.done,
+          certTotal: cert.total,
+          profDone: prof.done,
+          profTotal: prof.total,
+          advDone: adv.done,
+          advTotal: adv.total,
+          failures,
+        },
+      });
+      if (window.CATrackerBridge?.syncAllWidgets) {
+        window.CATrackerBridge.syncAllWidgets(payload);
+      } else if (window.CATrackerBridge?.syncWidget) {
+        window.CATrackerBridge.syncWidget(
           store.state.articleship.firmName || 'ICAB Training Period',
           dates,
           daysVal,
@@ -469,8 +482,8 @@ export default function App() {
           art.totalDays
         );
       }
-    } catch {
-      // ignore bridge errors on non-native environments
+    } catch (err) {
+      console.warn('CATracker widget sync failed:', err);
     }
   }, [
     store.state.articleship,
@@ -478,6 +491,7 @@ export default function App() {
     store.state.studyLogs,
     store.state.themeMode,
     store.state.colorPalette,
+    widgetSyncTick,
   ]);
 
   const handleOpenPapersLevel = (level: PaperLevel) => {
@@ -604,6 +618,7 @@ export default function App() {
           onUpdatePersonalInfo={store.updatePersonalInfo}
           onSetTheme={store.setThemeMode}
           onSetColorPalette={store.setColorPalette}
+          onSetFontSize={store.setFontSize}
           onUpdateReleaseConfig={store.updateReleaseConfig}
           onAddExamSession={store.addExamSession}
           onDeleteExamSession={store.deleteExamSession}

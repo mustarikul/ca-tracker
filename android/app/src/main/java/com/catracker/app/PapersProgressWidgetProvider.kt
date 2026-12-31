@@ -65,7 +65,12 @@ class PapersProgressWidgetProvider : AppWidgetProvider() {
             widgetId: Int
         ) {
             try {
-                val views = WidgetHelper.buildPapersProgressViews(context, isPreview = false)
+                val (wDp, _) = WidgetHelper.getWidgetSizeDp(context, manager, widgetId, 320, 118)
+                val views = WidgetHelper.buildPapersProgressViews(
+                    context = context,
+                    isPreview = false,
+                    widgetWidthDp = wDp
+                )
                 manager.updateAppWidget(widgetId, views)
             } catch (e: Exception) {
                 Log.e(TAG, "updateWidget failed for id=$widgetId", e)

@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import {COLOR_THEMES} from '../../data/colorThemes';
 import {INITIAL_PAST_PAPER_SESSIONS} from '../../data/icabCurriculum';
-import {ColorPalette, ExamSessionRecord, ThemeMode, TrackerState} from '../../types/icab';
+import {ColorPalette, ExamSessionRecord, FontSizeOption, ThemeMode, TrackerState} from '../../types/icab';
 import {
   buildPastPaperArchive,
   canBeActiveUpcomingSession,
@@ -55,6 +55,7 @@ interface SettingsScreenProps {
   ) => void;
   onSetTheme: (mode: ThemeMode) => void;
   onSetColorPalette: (palette: ColorPalette) => void;
+  onSetFontSize: (size: FontSizeOption) => void;
   onUpdateReleaseConfig: (patch: Partial<TrackerState['releaseConfig']>) => void;
   onAddExamSession: (
     name: string,
@@ -102,6 +103,7 @@ export function SettingsScreen({
   onUpdatePersonalInfo,
   onSetTheme,
   onSetColorPalette,
+  onSetFontSize,
   onUpdateReleaseConfig,
   onAddExamSession,
   onDeleteExamSession,
@@ -588,6 +590,95 @@ export function SettingsScreen({
           <p className="text-[11px] leading-snug" style={{color: 'var(--m3-on-surface-variant)'}}>
             System matches your Android 12+ wallpaper palette. Home screen widgets update automatically to match your chosen theme.
           </p>
+        </div>
+
+        {/* Material 3 Expressive Font Size Control */}
+        <div
+          className="space-y-2.5 pt-3 border-t"
+          style={{borderColor: 'var(--m3-outline-variant)'}}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12px] font-semibold">Font size</span>
+            <span className="text-[10.5px]" style={{color: 'var(--m3-on-surface-variant)'}}>
+              {state.fontSize === 'small'
+                ? 'Compact'
+                : state.fontSize === 'large'
+                ? 'Comfortable'
+                : 'Standard'}
+            </span>
+          </div>
+          <M3SegmentedTabs<FontSizeOption>
+            options={[
+              {
+                id: 'small',
+                label: 'Small',
+                icon: (
+                  <span
+                    className="font-bold leading-none font-display"
+                    style={{fontSize: '11px'}}
+                    aria-hidden="true"
+                  >
+                    A
+                  </span>
+                ),
+              },
+              {
+                id: 'default',
+                label: 'Default',
+                icon: (
+                  <span
+                    className="font-bold leading-none font-display"
+                    style={{fontSize: '13.5px'}}
+                    aria-hidden="true"
+                  >
+                    A
+                  </span>
+                ),
+              },
+              {
+                id: 'large',
+                label: 'Large',
+                icon: (
+                  <span
+                    className="font-bold leading-none font-display"
+                    style={{fontSize: '16px'}}
+                    aria-hidden="true"
+                  >
+                    A
+                  </span>
+                ),
+              },
+            ]}
+            value={state.fontSize}
+            onChange={(size) => onSetFontSize(size)}
+            size="sm"
+          />
+          <div
+            className="rounded-[20px] px-3.5 py-3 flex items-center justify-between gap-3"
+            style={{backgroundColor: 'var(--m3-surface-container-high)'}}
+          >
+            <div className="min-w-0">
+              <div className="text-[13px] font-bold font-display leading-snug truncate">
+                Financial Management · 72% ready
+              </div>
+              <div
+                className="text-[11px] leading-snug truncate"
+                style={{color: 'var(--m3-on-surface-variant)'}}
+              >
+                Next sitting · 121 days left
+              </div>
+            </div>
+            <div
+              className="w-8 h-8 rounded-[12px] flex items-center justify-center shrink-0 font-bold font-display text-[13px]"
+              style={{
+                backgroundColor: 'var(--m3-primary-container)',
+                color: 'var(--m3-on-primary-container)',
+              }}
+              aria-hidden="true"
+            >
+              Aa
+            </div>
+          </div>
         </div>
       </section>
 

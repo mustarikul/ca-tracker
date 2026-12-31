@@ -48,6 +48,7 @@ object WidgetHelper {
     private const val PREVIEW_THROTTLE_MS = 30L * 60L * 1000L
     private const val KEY_LAST_PREVIEW_PUSH_MS = "last_preview_push_ms"
     private const val KEY_LAST_PREVIEW_SIG = "last_preview_sig"
+    const val KEY_HAS_SYNCED_DATA = "has_synced_data"
 
     private val LIVE_UPDATE_ACTIONS = setOf(
         Intent.ACTION_DATE_CHANGED,
@@ -406,11 +407,49 @@ object WidgetHelper {
         return if (m == 0) "${h}h" else "${h}h ${m}m"
     }
 
+    /**
+     * Reads the current launcher cell size in dp so rendered bars and charts match
+     * the actual widget aspect ratio edge-to-edge without clipping or stretching.
+     */
+    fun getWidgetSizeDp(
+        context: Context,
+        manager: AppWidgetManager,
+        widgetId: Int,
+        defaultWidthDp: Int = 320,
+        defaultHeightDp: Int = 118
+    ): Pair<Int, Int> {
+        return try {
+            val opts = manager.getAppWidgetOptions(widgetId)
+            val isLandscape =
+                context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val w = opts.getInt(
+                if (isLandscape) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH
+                else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,
+                defaultWidthDp
+            )
+            val h = opts.getInt(
+                if (isLandscape) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT
+                else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT,
+                defaultHeightDp
+            )
+            Pair(
+                if (w > 0) w else defaultWidthDp,
+                if (h > 0) h else defaultHeightDp
+            )
+        } catch (_: Exception) {
+            Pair(defaultWidthDp, defaultHeightDp)
+        }
+    }
+
     // =========================================================================
     // Shared RemoteViews builders (used for live widgets AND API 35+ previews)
     // =========================================================================
 
-    fun buildArticleshipViews(context: Context, isPreview: Boolean = false): RemoteViews {
+    fun buildArticleshipViews(
+        context: Context,
+        isPreview: Boolean = false,
+        widgetWidthDp: Int = 320
+    ): RemoteViews {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val palette = resolvePalette(context)
 
@@ -531,9 +570,10 @@ object WidgetHelper {
         )
         views.setTextColor(R.id.widget_days_ratio, palette.onPrimaryMuted)
 
+        val barWidthPx = ((widgetWidthDp - 28).coerceIn(180, 480) * 2)
         views.setImageViewBitmap(
             R.id.widget_progress_img,
-            renderMilestoneBarBitmap(palette, progressPct, isCompleted)
+            renderMilestoneBarBitmap(palette, progressPct, isCompleted, barWidthPx, 20)
         )
 
         if (!isPreview) {
@@ -638,7 +678,12 @@ object WidgetHelper {
         return views
     }
 
-    fun buildStudyRhythmViews(context: Context, isPreview: Boolean = false): RemoteViews {
+    fun buildStudyRhythmViews(
+        context: Context,
+        isPreview: Boolean = false,
+        widgetWidthDp: Int = 320,
+        widgetHeightDp: Int = 118
+    ): RemoteViews {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val palette = resolvePalette(context)
 
@@ -691,9 +736,11 @@ object WidgetHelper {
         views.setTextViewText(R.id.rhythm_week_total, "7d: ${formatDuration(weekMins)}")
         views.setTextViewText(R.id.rhythm_active_days, "$activeDays/7 active")
 
+        val chartWidthPx = ((widgetWidthDp - 28).coerceIn(180, 440) * 2)
+        val chartHeightPx = ((widgetHeightDp - 58).coerceIn(48, 136) * 2)
         views.setImageViewBitmap(
             R.id.rhythm_chart_img,
-            renderCapsuleChartBitmap(palette, points)
+            renderCapsuleChartBitmap(palette, points, chartWidthPx, chartHeightPx)
         )
 
         if (!isPreview) {
@@ -705,7 +752,11 @@ object WidgetHelper {
         return views
     }
 
-    fun buildPapersProgressViews(context: Context, isPreview: Boolean = false): RemoteViews {
+    fun buildPapersProgressViews(
+        context: Context,
+        isPreview: Boolean = false,
+        widgetWidthDp: Int = 320
+    ): RemoteViews {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val palette = resolvePalette(context)
 
@@ -759,6 +810,7 @@ object WidgetHelper {
             views.setTextColor(R.id.papers_status_pill, palette.onPrimary)
         }
 
+        val levelBarWidthPx = ((widgetWidthDp - 122).coerceIn(120, 320) * 2)
         val overallRatio = (passed.toFloat() / total.toFloat()).coerceIn(0f, 1f)
         views.setImageViewBitmap(
             R.id.papers_ring_img,
@@ -766,15 +818,15 @@ object WidgetHelper {
         )
         views.setImageViewBitmap(
             R.id.papers_bar_cert,
-            renderLevelBarBitmap(palette, certDone.toFloat() / certTotal.toFloat(), certDone >= certTotal)
+            renderLevelBarBitmap(palette, certDone.toFloat() / certTotal.toFloat(), certDone >= certTotal, levelBarWidthPx, 12)
         )
         views.setImageViewBitmap(
             R.id.papers_bar_prof,
-            renderLevelBarBitmap(palette, profDone.toFloat() / profTotal.toFloat(), profDone >= profTotal)
+            renderLevelBarBitmap(palette, profDone.toFloat() / profTotal.toFloat(), profDone >= profTotal, levelBarWidthPx, 12)
         )
         views.setImageViewBitmap(
             R.id.papers_bar_adv,
-            renderLevelBarBitmap(palette, advDone.toFloat() / advTotal.toFloat(), advDone >= advTotal)
+            renderLevelBarBitmap(palette, advDone.toFloat() / advTotal.toFloat(), advDone >= advTotal, levelBarWidthPx, 12)
         )
 
         if (!isPreview) {
@@ -795,7 +847,8 @@ object WidgetHelper {
         try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val palette = resolvePalette(context)
-            val sig = "${palette.id}_${palette.isDark}_${LocalDate.now()}"
+            val hasData = prefs.getBoolean(KEY_HAS_SYNCED_DATA, false)
+            val sig = "${palette.id}_${palette.isDark}_${hasData}_${prefs.getInt("papers_passed", 0)}_${prefs.getInt("rhythm_todayMins", 0)}_${prefs.getInt("exam_daysLeft", 0)}_${LocalDate.now()}"
             val lastPush = prefs.getLong(KEY_LAST_PREVIEW_PUSH_MS, 0L)
             val lastSig = prefs.getString(KEY_LAST_PREVIEW_SIG, "") ?: ""
             val now = System.currentTimeMillis()
@@ -808,10 +861,10 @@ object WidgetHelper {
 
             var anyAccepted = false
             val targets = listOf(
-                ArticleshipWidgetProvider::class.java to { buildArticleshipViews(context, isPreview = true) },
+                ArticleshipWidgetProvider::class.java to { buildArticleshipViews(context, isPreview = true, widgetWidthDp = 320) },
                 ExamCountdownWidgetProvider::class.java to { buildExamCountdownViews(context, isPreview = true) },
-                StudyRhythmWidgetProvider::class.java to { buildStudyRhythmViews(context, isPreview = true) },
-                PapersProgressWidgetProvider::class.java to { buildPapersProgressViews(context, isPreview = true) },
+                StudyRhythmWidgetProvider::class.java to { buildStudyRhythmViews(context, isPreview = true, widgetWidthDp = 320, widgetHeightDp = 122) },
+                PapersProgressWidgetProvider::class.java to { buildPapersProgressViews(context, isPreview = true, widgetWidthDp = 320) },
             )
             for ((cls, builder) in targets) {
                 try {
@@ -884,10 +937,10 @@ object WidgetHelper {
     private fun renderMilestoneBarBitmap(
         palette: WidgetPalette,
         progressPct: Float,
-        isCompleted: Boolean
+        isCompleted: Boolean,
+        width: Int = 580,
+        height: Int = 20
     ): Bitmap {
-        val width = 480
-        val height = 20
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val radius = height / 2f
@@ -935,27 +988,28 @@ object WidgetHelper {
 
     private fun renderCapsuleChartBitmap(
         palette: WidgetPalette,
-        points: List<DayPoint>
+        points: List<DayPoint>,
+        width: Int = 580,
+        height: Int = 112
     ): Bitmap {
-        val width = 420
-        val height = 96
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
         val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val textSizePx = (height * 0.19f).coerceIn(18f, 24f)
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
-            textSize = 18f
+            textSize = textSizePx
             isFakeBoldText = true
         }
 
-        val labelArea = 24f
+        val labelArea = textSizePx + 8f
         val topPad = 4f
         val barBottom = height - labelArea
-        val maxBarHeight = (barBottom - topPad).coerceAtLeast(18f)
+        val maxBarHeight = (barBottom - topPad).coerceAtLeast(22f)
         val maxMins = (points.maxOfOrNull { it.mins } ?: 0).coerceAtLeast(60)
         val colWidth = width / 7f
-        val barWidth = (colWidth * 0.46f).coerceAtMost(28f)
+        val barWidth = (colWidth * 0.42f).coerceIn(18f, maxBarHeight * 0.46f)
 
         points.forEachIndexed { idx, day ->
             val cx = colWidth * idx + colWidth / 2f
@@ -964,20 +1018,20 @@ object WidgetHelper {
             val radius = barWidth / 2f
 
             barPaint.color = palette.track
-            barPaint.alpha = if (palette.isDark) 155 else 135
+            barPaint.alpha = if (palette.isDark) 165 else 140
             canvas.drawRoundRect(RectF(left, topPad, right, barBottom), radius, radius, barPaint)
 
             if (day.mins > 0) {
                 val ratio = (day.mins.toFloat() / maxMins.toFloat()).coerceIn(0f, 1f)
-                val filledH = (maxBarHeight * ratio).coerceAtLeast(barWidth * 0.72f)
+                val filledH = (maxBarHeight * ratio).coerceAtLeast(barWidth)
                 val top = (barBottom - filledH).coerceAtLeast(topPad)
                 barPaint.color = if (day.isToday) palette.accent else palette.onSurfaceMuted
-                barPaint.alpha = if (day.isToday) 255 else 160
+                barPaint.alpha = if (day.isToday) 255 else 175
                 canvas.drawRoundRect(RectF(left, top, right, barBottom), radius, radius, barPaint)
             }
 
             textPaint.color = if (day.isToday) palette.accent else palette.onSurfaceMuted
-            canvas.drawText(day.label, cx, height - 4f, textPaint)
+            canvas.drawText(day.label, cx, height - 3f, textPaint)
         }
         return bitmap
     }
@@ -1018,10 +1072,10 @@ object WidgetHelper {
     private fun renderLevelBarBitmap(
         palette: WidgetPalette,
         ratio: Float,
-        complete: Boolean
+        complete: Boolean,
+        width: Int = 400,
+        height: Int = 12
     ): Bitmap {
-        val width = 240
-        val height = 14
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val radius = height / 2f

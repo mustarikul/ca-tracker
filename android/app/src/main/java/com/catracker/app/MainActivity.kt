@@ -238,6 +238,7 @@ class MainActivity : AppCompatActivity() {
                 super.onPageFinished(view, url)
                 webPageLoaded = true
                 dispatchOpenTabIfReady()
+                emitUpdateEvent("catracker-request-widget-sync", JSONObject())
             }
         }
 
@@ -340,6 +341,9 @@ class MainActivity : AppCompatActivity() {
             launchApkInstaller(pendingApk)
         }
         WidgetHelper.refreshAll(this)
+        if (webPageLoaded) {
+            emitUpdateEvent("catracker-request-widget-sync", JSONObject())
+        }
     }
 
     private fun canRequestApkInstall(): Boolean {
@@ -869,6 +873,7 @@ class MainActivity : AppCompatActivity() {
                         .putInt("papers_failures", p.optInt("failures", 0).coerceAtLeast(0))
                 }
 
+                val firstRealSync = !prefs.getBoolean(WidgetHelper.KEY_HAS_SYNCED_DATA, false)
                 val prevPalette = prefs.getString("theme_palette", "")
                 val prevMode = prefs.getString("theme_mode", "")
                 val prevIsDark = prefs.getBoolean("theme_isDark", false)
@@ -879,9 +884,13 @@ class MainActivity : AppCompatActivity() {
                         nextThemeObj.optBoolean("isDark", false) != prevIsDark
                     )
 
+                editor.putBoolean(WidgetHelper.KEY_HAS_SYNCED_DATA, true)
                 editor.commit()
                 WidgetHelper.refreshAll(this@MainActivity)
-                WidgetHelper.maybePushGeneratedPreviews(this@MainActivity, force = themeChanged)
+                WidgetHelper.maybePushGeneratedPreviews(
+                    this@MainActivity,
+                    force = themeChanged || firstRealSync
+                )
             } catch (e: Exception) {
                 Log.e("CATrackerWidget", "syncAllWidgets failed", e)
             }

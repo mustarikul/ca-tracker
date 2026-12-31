@@ -65,7 +65,13 @@ class StudyRhythmWidgetProvider : AppWidgetProvider() {
             widgetId: Int
         ) {
             try {
-                val views = WidgetHelper.buildStudyRhythmViews(context, isPreview = false)
+                val (wDp, hDp) = WidgetHelper.getWidgetSizeDp(context, manager, widgetId, 320, 122)
+                val views = WidgetHelper.buildStudyRhythmViews(
+                    context = context,
+                    isPreview = false,
+                    widgetWidthDp = wDp,
+                    widgetHeightDp = hDp
+                )
                 manager.updateAppWidget(widgetId, views)
             } catch (e: Exception) {
                 Log.e(TAG, "updateWidget failed for id=$widgetId", e)

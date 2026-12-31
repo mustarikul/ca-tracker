@@ -130,15 +130,14 @@
         </FrameLayout>
     </LinearLayout>
 
-    <!-- Milestone progress bar -->
+    <!-- Milestone progress bar (rendered edge-to-edge at exact widget aspect ratio) -->
     <ImageView
         android:id="@+id/widget_progress_img"
         android:layout_width="match_parent"
-        android:layout_height="10dp"
+        android:layout_height="11dp"
         android:layout_marginTop="7dp"
-        android:background="@drawable/widget_bar_track_on_primary"
         android:contentDescription="@null"
-        android:scaleType="fitCenter" />
+        android:scaleType="fitXY" />
 
     <!-- Milestones & ratio -->
     <LinearLayout

@@ -647,7 +647,7 @@ export function SessionsScreen({
                         }}
                       >
                         <Calendar className="w-3.5 h-3.5" />
-                        {entry.examDate ? formatShortDate(entry.examDate) : 'Set date'}
+                        {entry.examDate ? formatShortDate(entry.examDate) : 'Set exam date'}
                       </button>
 
                       <div className="flex items-center gap-1.5">
@@ -716,7 +716,7 @@ export function SessionsScreen({
             GRADE_DEFS[entry.grade].goesToHallOfShame
         ).length;
         const pendingCount = filteredRows.filter(
-          ({entry}) => entry.status === 'pending' || entry.status === 'planned'
+          ({entry}) => entry.status === 'pending'
         ).length;
 
         const openLogPast = (presetGrade: ICABGrade | 'pending' | '' = '') => {
@@ -1984,10 +1984,12 @@ export function SessionsScreen({
           );
           return unique.map((name) => ({value: name, label: name}));
         })();
-        const pastPaperOptions: M3SelectOption[] = ICAB_PAPERS.map((p) => ({
+        const pastPaperOptions: M3SelectOption[] = ICAB_PAPERS.filter(
+          (p) => !statuses[p.id]?.isPassed
+        ).map((p) => ({
           value: p.id,
           label: p.name,
-          subtitle: `${p.level} Level${statuses[p.id]?.isPassed ? ' · Passed' : ''}`,
+          subtitle: `${p.level} Level`,
         }));
         const pastGradeOptions: M3SelectOption<string>[] = [
           ...GRADE_ORDER.map((g) => ({
@@ -2191,6 +2193,11 @@ export function SessionsScreen({
               open={pastPicker === 'paper'}
               onClose={() => setPastPicker(null)}
               title="Pick ICAB paper"
+              subtitle={
+                pastPaperOptions.length === 0
+                  ? 'All 17 papers are already completed'
+                  : 'Already completed papers are excluded'
+              }
               options={pastPaperOptions}
               value={pastPaperId}
               searchable

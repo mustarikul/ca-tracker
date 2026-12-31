@@ -806,3 +806,81 @@
     animation-duration: 0.01ms !important;
   }
 }
+
+/* Global Font Size Scale (Small / Default / Large) — Default uses exact original sizes */
+[data-font-scale="small"] {
+  font-size: 14.4px;
+}
+
+[data-font-scale="large"] {
+  font-size: 17.6px;
+}
+
+[data-font-scale="small"] .text-\[9px\] { font-size: 8.2px; }
+[data-font-scale="small"] .text-\[9\.5px\] { font-size: 8.6px; }
+[data-font-scale="small"] .text-\[10px\] { font-size: 9px; }
+[data-font-scale="small"] .text-\[10\.5px\] { font-size: 9.5px; }
+[data-font-scale="small"] .text-\[11px\] { font-size: 9.9px; }
+[data-font-scale="small"] .text-\[11\.5px\] { font-size: 10.4px; }
+[data-font-scale="small"] .text-\[12px\] { font-size: 10.8px; }
+[data-font-scale="small"] .text-\[12\.5px\] { font-size: 11.3px; }
+[data-font-scale="small"] .text-\[13px\] { font-size: 11.7px; }
+[data-font-scale="small"] .text-\[13\.5px\] { font-size: 12.2px; }
+[data-font-scale="small"] .text-\[14px\] { font-size: 12.6px; }
+[data-font-scale="small"] .text-\[14\.5px\] { font-size: 13.1px; }
+[data-font-scale="small"] .text-\[15px\] { font-size: 13.5px; }
+[data-font-scale="small"] .text-\[15\.5px\] { font-size: 14px; }
+[data-font-scale="small"] .text-\[16px\] { font-size: 14.4px; }
+[data-font-scale="small"] .text-\[16\.5px\] { font-size: 14.9px; }
+[data-font-scale="small"] .text-\[17px\] { font-size: 15.3px; }
+[data-font-scale="small"] .text-\[18px\] { font-size: 16.2px; }
+[data-font-scale="small"] .text-\[19px\] { font-size: 17.1px; }
+[data-font-scale="small"] .text-\[20px\] { font-size: 18px; }
+[data-font-scale="small"] .text-\[22px\] { font-size: 19.8px; }
+[data-font-scale="small"] .text-\[24px\] { font-size: 21.6px; }
+[data-font-scale="small"] .text-\[26px\] { font-size: 23.4px; }
+[data-font-scale="small"] .text-\[28px\] { font-size: 25.2px; }
+[data-font-scale="small"] .text-\[32px\] { font-size: 28.8px; }
+[data-font-scale="small"] .text-\[34px\] { font-size: 30.6px; }
+[data-font-scale="small"] .text-\[36px\] { font-size: 32.4px; }
+[data-font-scale="small"] .text-\[40px\] { font-size: 36px; }
+[data-font-scale="small"] .text-\[48px\] { font-size: 44px; }
+[data-font-scale="small"] .text-\[52px\] { font-size: 48px; }
+[data-font-scale="small"] .text-\[54px\] { font-size: 50px; }
+[data-font-scale="small"] .text-\[64px\] { font-size: 59px; }
+[data-font-scale="small"] .text-\[68px\] { font-size: 62px; }
+
+[data-font-scale="large"] .text-\[9px\] { font-size: 10.2px; }
+[data-font-scale="large"] .text-\[9\.5px\] { font-size: 10.7px; }
+[data-font-scale="large"] .text-\[10px\] { font-size: 11.2px; }
+[data-font-scale="large"] .text-\[10\.5px\] { font-size: 11.8px; }
+[data-font-scale="large"] .text-\[11px\] { font-size: 12.3px; }
+[data-font-scale="large"] .text-\[11\.5px\] { font-size: 12.9px; }
+[data-font-scale="large"] .text-\[12px\] { font-size: 13.4px; }
+[data-font-scale="large"] .text-\[12\.5px\] { font-size: 14px; }
+[data-font-scale="large"] .text-\[13px\] { font-size: 14.6px; }
+[data-font-scale="large"] .text-\[13\.5px\] { font-size: 15.1px; }
+[data-font-scale="large"] .text-\[14px\] { font-size: 15.7px; }
+[data-font-scale="large"] .text-\[14\.5px\] { font-size: 16.2px; }
+[data-font-scale="large"] .text-\[15px\] { font-size: 16.8px; }
+[data-font-scale="large"] .text-\[15\.5px\] { font-size: 17.4px; }
+[data-font-scale="large"] .text-\[16px\] { font-size: 17.9px; }
+[data-font-scale="large"] .text-\[16\.5px\] { font-size: 18.5px; }
+[data-font-scale="large"] .text-\[17px\] { font-size: 19px; }
+[data-font-scale="large"] .text-\[18px\] { font-size: 20.2px; }
+[data-font-scale="large"] .text-\[19px\] { font-size: 21.3px; }
+[data-font-scale="large"] .text-\[20px\] { font-size: 22.4px; }
+[data-font-scale="large"] .text-\[22px\] { font-size: 24.4px; }
+[data-font-scale="large"] .text-\[24px\] { font-size: 26.6px; }
+[data-font-scale="large"] .text-\[26px\] { font-size: 28.6px; }
+[data-font-scale="large"] .text-\[28px\] { font-size: 30.8px; }
+[data-font-scale="large"] .text-\[32px\] { font-size: 35px; }
+[data-font-scale="large"] .text-\[34px\] { font-size: 37px; }
+[data-font-scale="large"] .text-\[36px\] { font-size: 39px; }
+[data-font-scale="large"] .text-\[40px\] { font-size: 43px; }
+[data-font-scale="large"] .text-\[48px\] { font-size: 50px; }
+[data-font-scale="large"] .text-\[52px\] { font-size: 54px; }
+[data-font-scale="large"] .text-\[54px\] { font-size: 56px; }
+[data-font-scale="large"] .text-\[64px\] { font-size: 67px; }
+[data-font-scale="large"] .text-\[68px\] { font-size: 71px; }
+
