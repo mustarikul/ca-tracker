@@ -1,129 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@drawable/widget_bg_surface"
-    android:clipToOutline="true"
-    android:orientation="vertical"
-    android:paddingHorizontal="14dp"
-    android:paddingVertical="8dp">
+    android:layout_height="match_parent">
 
-    <LinearLayout
+    <ImageView
+        android:id="@+id/widget_preview_image"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-medium"
-                android:includeFontPadding="false"
-                android:letterSpacing="0.06"
-                android:text="STUDY RHYTHM"
-                android:textColor="@color/widget_on_surface_muted"
-                android:textSize="9sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
-                android:fontFamily="sans-serif-medium"
-                android:includeFontPadding="false"
-                android:text="1h 45m today"
-                android:textColor="@color/widget_on_surface"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/widget_pill_surface"
-            android:fontFamily="sans-serif-medium"
-            android:paddingHorizontal="9dp"
-            android:paddingVertical="3dp"
-            android:text="3d streak"
-            android:textColor="@color/widget_on_secondary"
-            android:textSize="10sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-
-    <!-- Pure-XML 7-day capsule bars -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginVertical="3dp"
-        android:layout_weight="1"
-        android:gravity="bottom"
-        android:orientation="horizontal"
-        android:weightSum="7">
-
-        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="bottom|center_horizontal" android:orientation="vertical">
-            <ImageView android:layout_width="14dp" android:layout_height="18dp" android:background="@drawable/widget_bar_pill_muted" android:contentDescription="@null" />
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="M" android:textColor="@color/widget_on_surface_muted" android:textSize="8.5sp" android:textStyle="bold" />
-        </LinearLayout>
-
-        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="bottom|center_horizontal" android:orientation="vertical">
-            <ImageView android:layout_width="14dp" android:layout_height="28dp" android:background="@drawable/widget_bar_pill_muted" android:contentDescription="@null" />
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="T" android:textColor="@color/widget_on_surface_muted" android:textSize="8.5sp" android:textStyle="bold" />
-        </LinearLayout>
-
-        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="bottom|center_horizontal" android:orientation="vertical">
-            <ImageView android:layout_width="14dp" android:layout_height="22dp" android:background="@drawable/widget_bar_pill_muted" android:contentDescription="@null" />
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="W" android:textColor="@color/widget_on_surface_muted" android:textSize="8.5sp" android:textStyle="bold" />
-        </LinearLayout>
-
-        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="bottom|center_horizontal" android:orientation="vertical">
-            <ImageView android:layout_width="14dp" android:layout_height="12dp" android:background="@drawable/widget_bar_track" android:contentDescription="@null" />
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="T" android:textColor="@color/widget_on_surface_muted" android:textSize="8.5sp" android:textStyle="bold" />
-        </LinearLayout>
-
-        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="bottom|center_horizontal" android:orientation="vertical">
-            <ImageView android:layout_width="14dp" android:layout_height="34dp" android:background="@drawable/widget_bar_pill_muted" android:contentDescription="@null" />
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="F" android:textColor="@color/widget_on_surface_muted" android:textSize="8.5sp" android:textStyle="bold" />
-        </LinearLayout>
-
-        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="bottom|center_horizontal" android:orientation="vertical">
-            <ImageView android:layout_width="14dp" android:layout_height="24dp" android:background="@drawable/widget_bar_pill_muted" android:contentDescription="@null" />
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="S" android:textColor="@color/widget_on_surface_muted" android:textSize="8.5sp" android:textStyle="bold" />
-        </LinearLayout>
-
-        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="bottom|center_horizontal" android:orientation="vertical">
-            <ImageView android:layout_width="14dp" android:layout_height="30dp" android:background="@drawable/widget_bar_pill_accent" android:contentDescription="@null" />
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="S" android:textColor="@color/widget_accent" android:textSize="8.5sp" android:textStyle="bold" />
-        </LinearLayout>
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal">
-
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:fontFamily="sans-serif-medium"
-            android:includeFontPadding="false"
-            android:text="7d: 8h 25m"
-            android:textColor="@color/widget_on_surface"
-            android:textSize="10sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:includeFontPadding="false"
-            android:text="6/7 active"
-            android:textColor="@color/widget_on_surface_muted"
-            android:textSize="10sp" />
-    </LinearLayout>
-</LinearLayout>
+        android:layout_height="match_parent"
+        android:contentDescription="@string/widget_rhythm_label"
+        android:scaleType="fitCenter"
+        android:src="@drawable/widget_preview_study_rhythm" />
+</FrameLayout>

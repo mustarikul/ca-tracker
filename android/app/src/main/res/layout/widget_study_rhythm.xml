@@ -6,10 +6,10 @@
     android:background="@drawable/widget_bg_surface"
     android:clipToOutline="true"
     android:orientation="vertical"
-    android:paddingHorizontal="14dp"
-    android:paddingVertical="8dp">
+    android:paddingHorizontal="16dp"
+    android:paddingVertical="12dp">
 
-    <!-- Header row -->
+    <!-- Band 1: Header + streak pill -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -19,6 +19,7 @@
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginEnd="10dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -32,20 +33,22 @@
                 android:maxLines="1"
                 android:text="STUDY RHYTHM"
                 android:textColor="@color/widget_on_surface_muted"
-                android:textSize="9sp"
+                android:textSize="10sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/rhythm_today_value"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
                 android:fontFamily="sans-serif-medium"
+                android:fontFeatureSettings="tnum"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="0m today"
                 android:textColor="@color/widget_on_surface"
-                android:textSize="16sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -55,29 +58,32 @@
             android:layout_height="wrap_content"
             android:background="@drawable/widget_pill_surface"
             android:fontFamily="sans-serif-medium"
+            android:fontFeatureSettings="tnum"
+            android:includeFontPadding="false"
             android:maxLines="1"
-            android:paddingHorizontal="9dp"
-            android:paddingVertical="3dp"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="4dp"
             android:text="0d streak"
             android:textColor="@color/widget_on_secondary"
-            android:textSize="10sp"
+            android:textSize="10.5sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- 7-day expressive capsule chart (expands cleanly when resized taller; zero grey placeholder block) -->
+    <!-- Band 2: Centered responsive 7-day capsule chart -->
     <ImageView
         android:id="@+id/rhythm_chart_img"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginVertical="3dp"
+        android:layout_marginVertical="6dp"
         android:layout_weight="1"
         android:contentDescription="@null"
         android:scaleType="fitCenter" />
 
-    <!-- Footer summary -->
+    <!-- Band 3: Footer summary -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <TextView
@@ -86,21 +92,23 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:fontFamily="sans-serif-medium"
+            android:fontFeatureSettings="tnum"
             android:includeFontPadding="false"
             android:maxLines="1"
             android:text="7d: 0m"
             android:textColor="@color/widget_on_surface"
-            android:textSize="10sp"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/rhythm_active_days"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:fontFeatureSettings="tnum"
             android:includeFontPadding="false"
             android:maxLines="1"
             android:text="0/7 active"
             android:textColor="@color/widget_on_surface_muted"
-            android:textSize="10sp" />
+            android:textSize="11sp" />
     </LinearLayout>
 </LinearLayout>

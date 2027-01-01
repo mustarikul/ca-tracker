@@ -166,6 +166,7 @@ export function SessionsScreen({
 
   // Anytime "Log past result / failure" sheet
   const [logPastOpen, setLogPastOpen] = useState(false);
+  const [logPastMode, setLogPastMode] = useState<'any' | 'failure'>('any');
   const [pastSessionLabel, setPastSessionLabel] = useState(
     state.pastPaperSessions[0] || 'Unknown Session'
   );
@@ -721,6 +722,7 @@ export function SessionsScreen({
 
         const openLogPast = (presetGrade: ICABGrade | 'pending' | '' = '') => {
           triggerHaptic('tap', 10);
+          setLogPastMode('any');
           setPastSessionLabel(state.pastPaperSessions[0] || 'Unknown Session');
           setPastPaperId('');
           setPastGradeChoice(presetGrade);
@@ -986,6 +988,7 @@ export function SessionsScreen({
             type="button"
             onClick={() => {
               triggerHaptic('tap', 10);
+              setLogPastMode('failure');
               setPastSessionLabel(state.pastPaperSessions[0] || 'Unknown Session');
               setPastPaperId('');
               setPastGradeChoice('');
@@ -1974,6 +1977,32 @@ export function SessionsScreen({
           pastGradeChoice !== '' &&
           pastGradeChoice !== 'pending' &&
           Boolean(GRADE_DEFS[pastGradeChoice]?.goesToHallOfShame);
+        const isNonPassAttemptGrade =
+          pastGradeChoice !== '' &&
+          pastGradeChoice !== 'pending' &&
+          !GRADE_DEFS[pastGradeChoice]?.countsAsPassed &&
+          pastGradeChoice !== 'cn';
+        const selectedPaperStatus = pastPaperId ? statuses[pastPaperId] : undefined;
+        const selectedPaperIsPassed = Boolean(selectedPaperStatus?.isPassed);
+        const allowPassedPapers =
+          logPastMode === 'failure' || pastGradeChoice === '' || isNonPassAttemptGrade;
+        const restrictToFailureGrades = logPastMode === 'failure';
+        const restrictToNonPassGrades = !restrictToFailureGrades && selectedPaperIsPassed;
+
+        const matchingExistingSession = state.sessions.find(
+          (s) => s.name.trim().toLowerCase() === pastSessionLabel.trim().toLowerCase()
+        );
+        const existingEntryInSession = pastPaperId
+          ? matchingExistingSession?.entries.find((e) => e.paperId === pastPaperId)
+          : undefined;
+        const wouldOverwritePass = Boolean(
+          existingEntryInSession &&
+            existingEntryInSession.status === 'graded' &&
+            existingEntryInSession.grade &&
+            (GRADE_DEFS[existingEntryInSession.grade].countsAsPassed ||
+              (existingEntryInSession.grade === 'cn' && existingEntryInSession.conversionCompleted))
+        );
+
         const pastSessionOptions: M3SelectOption[] = (() => {
           const unique = Array.from(
             new Set([
@@ -1985,14 +2014,26 @@ export function SessionsScreen({
           return unique.map((name) => ({value: name, label: name}));
         })();
         const pastPaperOptions: M3SelectOption[] = ICAB_PAPERS.filter(
-          (p) => !statuses[p.id]?.isPassed
-        ).map((p) => ({
-          value: p.id,
-          label: p.name,
-          subtitle: `${p.level} Level`,
-        }));
+          (p) => allowPassedPapers || !statuses[p.id]?.isPassed
+        ).map((p) => {
+          const passed = Boolean(statuses[p.id]?.isPassed);
+          return {
+            value: p.id,
+            label: p.name,
+            subtitle: passed
+              ? logPastMode === 'failure'
+                ? `${p.level} Level · Passed`
+                : `${p.level} Level · Passed (log past failure only)`
+              : `${p.level} Level`,
+          };
+        });
+        const availableGradeCodes = restrictToFailureGrades
+          ? GRADE_ORDER.filter((g) => GRADE_DEFS[g].goesToHallOfShame)
+          : restrictToNonPassGrades
+          ? GRADE_ORDER.filter((g) => !GRADE_DEFS[g].countsAsPassed && g !== 'cn')
+          : GRADE_ORDER;
         const pastGradeOptions: M3SelectOption<string>[] = [
-          ...GRADE_ORDER.map((g) => ({
+          ...availableGradeCodes.map((g) => ({
             value: g,
             label: formatGradeFull(g),
             subtitle: GRADE_DEFS[g].goesToHallOfShame
@@ -2011,19 +2052,25 @@ export function SessionsScreen({
                 ? ('warning' as const)
                 : ('neutral' as const),
           })),
-          {
-            value: 'pending',
-            label: 'Result pending',
-            subtitle: 'Waiting for ICAB official publication',
-            tone: 'warning',
-          },
+          ...(!restrictToFailureGrades && !restrictToNonPassGrades
+            ? [
+                {
+                  value: 'pending',
+                  label: 'Result pending',
+                  subtitle: 'Waiting for ICAB official publication',
+                  tone: 'warning' as const,
+                },
+              ]
+            : []),
         ];
 
+        const canSavePast = Boolean(pastPaperId && pastGradeChoice && !wouldOverwritePass);
+
         const handleSavePastResult = () => {
-          if (!pastPaperId || !pastGradeChoice) return;
+          if (!canSavePast || !pastGradeChoice) return;
           const sessionName = pastSessionLabel.trim() || 'Unknown Session';
           const existing = state.sessions.find(
-            (s) => s.name.toLowerCase() === sessionName.toLowerCase()
+            (s) => s.name.trim().toLowerCase() === sessionName.toLowerCase()
           );
           const sessionId = existing
             ? existing.id
@@ -2054,8 +2101,12 @@ export function SessionsScreen({
             <PhoneBottomSheet
               open={logPastOpen}
               onClose={() => setLogPastOpen(false)}
-              title="Log past result"
-              subtitle="Record a passed, pending, or failed attempt anytime"
+              title={logPastMode === 'failure' ? 'Log past failure' : 'Log past result'}
+              subtitle={
+                logPastMode === 'failure'
+                  ? 'Record a failed attempt — including for papers you later passed'
+                  : 'Record a passed, pending, or past failed attempt anytime'
+              }
               footer={
                 <>
                   <button
@@ -2068,7 +2119,7 @@ export function SessionsScreen({
                   </button>
                   <button
                     type="button"
-                    disabled={!pastPaperId || !pastGradeChoice}
+                    disabled={!canSavePast}
                     onClick={handleSavePastResult}
                     className="px-5 py-2 text-sm font-bold rounded-full press-scale disabled:opacity-45"
                     style={{
@@ -2087,6 +2138,19 @@ export function SessionsScreen({
                   value={pastSessionLabel}
                   onClick={() => setPastPicker('session')}
                 />
+                {wouldOverwritePass && (
+                  <div
+                    className="rounded-[18px] px-3.5 py-2.5 text-[11.5px] font-medium leading-snug"
+                    style={{
+                      backgroundColor: 'var(--m3-error-container)',
+                      color: 'var(--m3-on-error-container)',
+                    }}
+                  >
+                    This paper is already marked passed in{' '}
+                    <strong>{matchingExistingSession?.name}</strong>. Pick the earlier session
+                    where this attempt happened.
+                  </div>
+                )}
                 <M3PickerField
                   label="Paper (required)"
                   value={PAPER_BY_ID[pastPaperId]?.name || 'Select paper'}
@@ -2103,6 +2167,21 @@ export function SessionsScreen({
                   }
                   onClick={() => setPastPicker('grade')}
                 />
+                {selectedPaperIsPassed && !wouldOverwritePass && (
+                  <div
+                    className="rounded-[18px] px-3.5 py-2.5 text-[11.5px] leading-snug"
+                    style={{
+                      backgroundColor: 'var(--m3-surface-container-high)',
+                      color: 'var(--m3-on-surface-variant)',
+                    }}
+                  >
+                    Already passed
+                    {selectedPaperStatus?.passedSessionName
+                      ? ` in ${selectedPaperStatus.passedSessionName}`
+                      : ''}
+                    . Logging this adds to your attempt history without changing its passed status.
+                  </div>
+                )}
 
                 {isFailureGrade && (
                   <div
@@ -2196,7 +2275,9 @@ export function SessionsScreen({
               subtitle={
                 pastPaperOptions.length === 0
                   ? 'All 17 papers are already completed'
-                  : 'Already completed papers are excluded'
+                  : allowPassedPapers
+                  ? 'Passed papers can still be selected to record past failures'
+                  : 'Already completed papers are excluded for passing or pending results'
               }
               options={pastPaperOptions}
               value={pastPaperId}
@@ -2207,6 +2288,17 @@ export function SessionsScreen({
               open={pastPicker === 'grade'}
               onClose={() => setPastPicker(null)}
               title="Select result / grade"
+              subtitle={
+                restrictToFailureGrades
+                  ? 'Record a failed attempt grade (C, D, or E)'
+                  : restrictToNonPassGrades
+                  ? `Already passed${
+                      selectedPaperStatus?.passedSessionName
+                        ? ` in ${selectedPaperStatus.passedSessionName}`
+                        : ''
+                    } — log a past failed or not-appeared attempt only`
+                  : undefined
+              }
               options={pastGradeOptions}
               value={pastGradeChoice}
               onSelect={(val) => setPastGradeChoice(val as ICABGrade | 'pending')}

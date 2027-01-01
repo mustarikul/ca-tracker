@@ -7,14 +7,14 @@
     android:clipToOutline="true"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingHorizontal="14dp"
-    android:paddingVertical="8dp">
+    android:paddingHorizontal="16dp"
+    android:paddingVertical="12dp">
 
-    <!-- Left thick-stroke circular progress ring -->
+    <!-- Left thick-stroke circular progress medallion -->
     <FrameLayout
-        android:layout_width="76dp"
-        android:layout_height="76dp"
-        android:layout_marginEnd="12dp">
+        android:layout_width="86dp"
+        android:layout_height="86dp"
+        android:layout_marginEnd="14dp">
 
         <ImageView
             android:id="@+id/papers_ring_img"
@@ -28,39 +28,43 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:gravity="center"
-            android:orientation="vertical">
+            android:orientation="vertical"
+            android:paddingHorizontal="8dp">
 
             <TextView
                 android:id="@+id/papers_count_value"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-medium"
+                android:fontFeatureSettings="tnum"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="0/17"
                 android:textColor="@color/widget_on_surface"
-                android:textSize="15sp"
+                android:textSize="17sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/papers_passed_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="passed"
                 android:textColor="@color/widget_on_surface_muted"
-                android:textSize="8.5sp" />
+                android:textSize="9sp" />
         </LinearLayout>
     </FrameLayout>
 
-    <!-- Right level breakdown -->
+    <!-- Right balanced 3-band level breakdown -->
     <LinearLayout
         android:layout_width="0dp"
-        android:layout_height="wrap_content"
+        android:layout_height="match_parent"
         android:layout_weight="1"
         android:orientation="vertical">
 
+        <!-- Band 1: Header + high-contrast status pill -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -71,13 +75,15 @@
                 android:id="@+id/papers_title"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
                 android:layout_weight="1"
+                android:ellipsize="end"
                 android:fontFamily="sans-serif-medium"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="CA Progress"
                 android:textColor="@color/widget_on_surface"
-                android:textSize="12sp"
+                android:textSize="13.5sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -86,133 +92,157 @@
                 android:layout_height="wrap_content"
                 android:background="@drawable/widget_pill_success"
                 android:fontFamily="sans-serif-medium"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
                 android:maxLines="1"
-                android:paddingHorizontal="8dp"
-                android:paddingVertical="2dp"
+                android:paddingHorizontal="9dp"
+                android:paddingVertical="3dp"
                 android:text="Clean"
                 android:textColor="@color/widget_on_success"
-                android:textSize="9sp"
+                android:textSize="9.5sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Certificate -->
+        <!-- Band 2: Centered 3-level bars (fills tall cells cleanly) -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:orientation="horizontal">
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:orientation="vertical"
+            android:paddingVertical="2dp">
 
-            <TextView
-                android:id="@+id/papers_label_cert"
-                android:layout_width="0dp"
+            <!-- Certificate -->
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="Cert"
-                android:textColor="@color/widget_on_surface_muted"
-                android:textSize="9.5sp"
-                android:textStyle="bold" />
+                android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/papers_val_cert"
-                android:layout_width="wrap_content"
+                <TextView
+                    android:id="@+id/papers_label_cert"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="Cert"
+                    android:textColor="@color/widget_on_surface_muted"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/papers_val_cert"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="0/7"
+                    android:textColor="@color/widget_on_surface"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/papers_bar_cert"
+                android:layout_width="match_parent"
+                android:layout_height="7dp"
+                android:layout_marginTop="2dp"
+                android:contentDescription="@null"
+                android:scaleType="fitXY" />
+
+            <!-- Professional -->
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="0/7"
-                android:textColor="@color/widget_on_surface"
-                android:textSize="9.5sp"
-                android:textStyle="bold" />
+                android:layout_marginTop="5dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/papers_label_prof"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="Prof"
+                    android:textColor="@color/widget_on_surface_muted"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/papers_val_prof"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="0/7"
+                    android:textColor="@color/widget_on_surface"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/papers_bar_prof"
+                android:layout_width="match_parent"
+                android:layout_height="7dp"
+                android:layout_marginTop="2dp"
+                android:contentDescription="@null"
+                android:scaleType="fitXY" />
+
+            <!-- Advanced -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/papers_label_adv"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="Adv"
+                    android:textColor="@color/widget_on_surface_muted"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/papers_val_adv"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="0/3"
+                    android:textColor="@color/widget_on_surface"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/papers_bar_adv"
+                android:layout_width="match_parent"
+                android:layout_height="7dp"
+                android:layout_marginTop="2dp"
+                android:contentDescription="@null"
+                android:scaleType="fitXY" />
         </LinearLayout>
 
-        <ImageView
-            android:id="@+id/papers_bar_cert"
-            android:layout_width="match_parent"
-            android:layout_height="6dp"
-            android:layout_marginTop="1.5dp"
-            android:background="@drawable/widget_bar_track"
-            android:contentDescription="@null"
-            android:scaleType="fitXY" />
-
-        <!-- Professional -->
-        <LinearLayout
+        <!-- Band 3: Compact progress context footer -->
+        <TextView
+            android:id="@+id/papers_footer_summary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="3.5dp"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/papers_label_prof"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="Prof"
-                android:textColor="@color/widget_on_surface_muted"
-                android:textSize="9.5sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/papers_val_prof"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="0/7"
-                android:textColor="@color/widget_on_surface"
-                android:textSize="9.5sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <ImageView
-            android:id="@+id/papers_bar_prof"
-            android:layout_width="match_parent"
-            android:layout_height="6dp"
-            android:layout_marginTop="1.5dp"
-            android:background="@drawable/widget_bar_track"
-            android:contentDescription="@null"
-            android:scaleType="fitXY" />
-
-        <!-- Advanced -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="3.5dp"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/papers_label_adv"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="Adv"
-                android:textColor="@color/widget_on_surface_muted"
-                android:textSize="9.5sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/papers_val_adv"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="0/3"
-                android:textColor="@color/widget_on_surface"
-                android:textSize="9.5sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <ImageView
-            android:id="@+id/papers_bar_adv"
-            android:layout_width="match_parent"
-            android:layout_height="6dp"
-            android:layout_marginTop="1.5dp"
-            android:background="@drawable/widget_bar_track"
-            android:contentDescription="@null"
-            android:scaleType="fitXY" />
+            android:ellipsize="end"
+            android:fontFeatureSettings="tnum"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text="0% complete · 17 remaining"
+            android:textColor="@color/widget_on_surface_muted"
+            android:textSize="9.5sp" />
     </LinearLayout>
 </LinearLayout>

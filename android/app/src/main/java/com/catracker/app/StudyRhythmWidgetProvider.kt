@@ -65,7 +65,7 @@ class StudyRhythmWidgetProvider : AppWidgetProvider() {
             widgetId: Int
         ) {
             try {
-                val (wDp, hDp) = WidgetHelper.getWidgetSizeDp(context, manager, widgetId, 320, 122)
+                val (wDp, hDp) = WidgetHelper.getWidgetSizeDp(context, manager, widgetId, 360, 165)
                 val views = WidgetHelper.buildStudyRhythmViews(
                     context = context,
                     isPreview = false,

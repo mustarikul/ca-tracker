@@ -1,111 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@drawable/widget_bg_surface"
-    android:clipToOutline="true"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:paddingHorizontal="14dp"
-    android:paddingVertical="8dp">
+    android:layout_height="match_parent">
 
-    <FrameLayout
-        android:layout_width="76dp"
-        android:layout_height="76dp"
-        android:layout_marginEnd="12dp">
-
-        <ImageView
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:contentDescription="@null"
-            android:scaleType="fitCenter"
-            android:src="@drawable/widget_ring_preview" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:orientation="vertical">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-medium"
-                android:includeFontPadding="false"
-                android:text="10/17"
-                android:textColor="@color/widget_on_surface"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:includeFontPadding="false"
-                android:text="passed"
-                android:textColor="@color/widget_on_surface_muted"
-                android:textSize="8.5sp" />
-        </LinearLayout>
-    </FrameLayout>
-
-    <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:orientation="vertical">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:fontFamily="sans-serif-medium"
-                android:includeFontPadding="false"
-                android:text="CA Progress"
-                android:textColor="@color/widget_on_surface"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/widget_pill_success"
-                android:fontFamily="sans-serif-medium"
-                android:paddingHorizontal="8dp"
-                android:paddingVertical="2dp"
-                android:text="Clean"
-                android:textColor="@color/widget_on_success"
-                android:textSize="9sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <!-- Certificate -->
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:orientation="horizontal">
-            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:includeFontPadding="false" android:text="Cert" android:textColor="@color/widget_on_surface_muted" android:textSize="9.5sp" android:textStyle="bold" />
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:text="7/7" android:textColor="@color/widget_on_surface" android:textSize="9.5sp" android:textStyle="bold" />
-        </LinearLayout>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="1.5dp" android:background="@drawable/widget_bar_track" android:orientation="horizontal" android:weightSum="7">
-            <ImageView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="7" android:background="@drawable/widget_bar_pill_success" android:contentDescription="@null" />
-        </LinearLayout>
-
-        <!-- Professional -->
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3.5dp" android:orientation="horizontal">
-            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:includeFontPadding="false" android:text="Prof" android:textColor="@color/widget_on_surface_muted" android:textSize="9.5sp" android:textStyle="bold" />
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:text="3/7" android:textColor="@color/widget_on_surface" android:textSize="9.5sp" android:textStyle="bold" />
-        </LinearLayout>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="1.5dp" android:background="@drawable/widget_bar_track" android:orientation="horizontal" android:weightSum="7">
-            <ImageView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="3" android:background="@drawable/widget_bar_pill_accent" android:contentDescription="@null" />
-        </LinearLayout>
-
-        <!-- Advanced -->
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3.5dp" android:orientation="horizontal">
-            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:includeFontPadding="false" android:text="Adv" android:textColor="@color/widget_on_surface_muted" android:textSize="9.5sp" android:textStyle="bold" />
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:text="0/3" android:textColor="@color/widget_on_surface" android:textSize="9.5sp" android:textStyle="bold" />
-        </LinearLayout>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="1.5dp" android:background="@drawable/widget_bar_track" android:orientation="horizontal" android:weightSum="3" />
-    </LinearLayout>
-</LinearLayout>
+    <ImageView
+        android:id="@+id/widget_preview_image"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@string/widget_papers_label"
+        android:scaleType="fitCenter"
+        android:src="@drawable/widget_preview_papers_progress" />
+</FrameLayout>

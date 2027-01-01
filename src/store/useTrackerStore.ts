@@ -24,6 +24,7 @@ import {
   buildPastPaperArchive,
   canBeActiveUpcomingSession,
   compareSessionsChronologically,
+  computePaperStatuses,
   dedupeSessionLabels,
   hasSessionEnded,
   inferSessionStartDateFromName,
@@ -1380,7 +1381,8 @@ export function useTrackerStore() {
         });
 
         let nextPrep = prev.paperPrep;
-        if (patch.grade && ['C', 'D', 'E'].includes(patch.grade)) {
+        const alreadyPassed = computePaperStatuses(prev.sessions)[paperId]?.isPassed;
+        if (!alreadyPassed && patch.grade && ['C', 'D', 'E'].includes(patch.grade)) {
           const prep = prev.paperPrep[paperId];
           const alreadyHasRoundForSession = prep?.revisionRounds.some(
             (r) => r.sourceSessionId === sessionId

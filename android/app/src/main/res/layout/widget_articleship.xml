@@ -5,12 +5,11 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
     android:clipToOutline="true"
-    android:gravity="center_vertical"
     android:orientation="vertical"
-    android:paddingHorizontal="14dp"
-    android:paddingVertical="9dp">
+    android:paddingHorizontal="16dp"
+    android:paddingVertical="12dp">
 
-    <!-- Header row -->
+    <!-- Band 1: Compact header + status pill -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -23,11 +22,12 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:fontFamily="sans-serif-medium"
+            android:includeFontPadding="false"
             android:letterSpacing="0.06"
             android:maxLines="1"
             android:text="ARTICLESHIP"
             android:textColor="@color/widget_on_primary_muted"
-            android:textSize="9.5sp"
+            android:textSize="10sp"
             android:textStyle="bold" />
 
         <TextView
@@ -36,27 +36,30 @@
             android:layout_height="wrap_content"
             android:background="@drawable/widget_pill_overlay"
             android:fontFamily="sans-serif-medium"
+            android:fontFeatureSettings="tnum"
+            android:includeFontPadding="false"
             android:maxLines="1"
-            android:paddingHorizontal="8dp"
-            android:paddingVertical="2dp"
+            android:paddingHorizontal="9dp"
+            android:paddingVertical="3dp"
             android:text="—% elapsed"
             android:textColor="@color/widget_on_primary"
-            android:textSize="9.5sp"
+            android:textSize="10sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Hero row -->
+    <!-- Band 2: Vertically centered hero band (fills tall cells with zero dead air) -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="3dp"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:paddingVertical="4dp">
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="10dp"
+            android:layout_marginEnd="12dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -67,34 +70,35 @@
                 android:ellipsize="end"
                 android:fontFamily="sans-serif-medium"
                 android:includeFontPadding="false"
-                android:maxLines="1"
+                android:lineSpacingExtra="1dp"
+                android:maxLines="2"
                 android:text="ICAB Training Period"
                 android:textColor="@color/widget_on_primary"
-                android:textSize="14sp"
+                android:textSize="16sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/widget_dates"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
+                android:layout_marginTop="3dp"
                 android:ellipsize="end"
+                android:fontFeatureSettings="tnum"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="Open app to set dates"
                 android:textColor="@color/widget_on_primary_muted"
-                android:textSize="10.5sp" />
+                android:textSize="11sp" />
         </LinearLayout>
 
         <FrameLayout
-            android:layout_width="70dp"
-            android:layout_height="40dp">
+            android:layout_width="82dp"
+            android:layout_height="52dp">
 
             <ImageView
                 android:id="@+id/widget_days_badge_bg"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:background="@drawable/widget_pill_overlay"
                 android:contentDescription="@null"
                 android:scaleType="fitXY" />
 
@@ -102,109 +106,120 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:gravity="center"
-                android:orientation="vertical">
+                android:orientation="vertical"
+                android:paddingHorizontal="6dp">
 
                 <TextView
                     android:id="@+id/widget_days_value"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:fontFamily="sans-serif-medium"
+                    android:fontFeatureSettings="tnum"
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:text="—"
                     android:textColor="@color/widget_on_primary"
-                    android:textSize="16sp"
+                    android:textSize="20sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/widget_days_label"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:text="days left"
                     android:textColor="@color/widget_on_primary_muted"
-                    android:textSize="8.5sp"
+                    android:textSize="9sp"
                     android:textStyle="bold" />
             </LinearLayout>
         </FrameLayout>
     </LinearLayout>
 
-    <!-- Milestone progress bar (rendered edge-to-edge at exact widget aspect ratio) -->
-    <ImageView
-        android:id="@+id/widget_progress_img"
-        android:layout_width="match_parent"
-        android:layout_height="11dp"
-        android:layout_marginTop="7dp"
-        android:contentDescription="@null"
-        android:scaleType="fitXY" />
-
-    <!-- Milestones & ratio -->
+    <!-- Band 3: Purposeful footer with milestone bar + full Start/Y1/Y2/End labels -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="3dp"
-        android:orientation="horizontal">
+        android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/widget_milestone_start"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:text="Start"
-            android:textColor="@color/widget_on_primary"
-            android:textSize="9sp"
-            android:textStyle="bold" />
+        <ImageView
+            android:id="@+id/widget_progress_img"
+            android:layout_width="match_parent"
+            android:layout_height="12dp"
+            android:contentDescription="@null"
+            android:scaleType="fitXY" />
 
-        <TextView
-            android:id="@+id/widget_milestone_y1"
-            android:layout_width="0dp"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:text="Y1"
-            android:textColor="@color/widget_on_primary_muted"
-            android:textSize="9sp"
-            android:textStyle="bold" />
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/widget_milestone_y2"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:text="Y2"
-            android:textColor="@color/widget_on_primary_muted"
-            android:textSize="9sp"
-            android:textStyle="bold" />
+            <TextView
+                android:id="@+id/widget_milestone_start"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="Start"
+                android:textColor="@color/widget_on_primary"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
 
-        <TextView
-            android:id="@+id/widget_milestone_finish"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:text="End"
-            android:textColor="@color/widget_on_primary_muted"
-            android:textSize="9sp"
-            android:textStyle="bold" />
+            <TextView
+                android:id="@+id/widget_milestone_y1"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="Y1"
+                android:textColor="@color/widget_on_primary_muted"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
 
-        <TextView
-            android:id="@+id/widget_days_ratio"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:text="Set dates"
-            android:textColor="@color/widget_on_primary_muted"
-            android:textSize="9sp" />
+            <TextView
+                android:id="@+id/widget_milestone_y2"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="Y2"
+                android:textColor="@color/widget_on_primary_muted"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_milestone_finish"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="End"
+                android:textColor="@color/widget_on_primary_muted"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_days_ratio"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="Set dates"
+                android:textColor="@color/widget_on_primary_muted"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

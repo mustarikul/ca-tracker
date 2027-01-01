@@ -45,7 +45,7 @@ object WidgetHelper {
     const val PREFS_NAME = "ca_tracker_widget_prefs"
     const val EXTRA_OPEN_TAB = "extra_open_tab"
     private const val TAG = "CATrackerWidget"
-    private const val PREVIEW_THROTTLE_MS = 30L * 60L * 1000L
+    private const val PREVIEW_THROTTLE_MS = 35L * 60L * 1000L
     private const val KEY_LAST_PREVIEW_PUSH_MS = "last_preview_push_ms"
     private const val KEY_LAST_PREVIEW_SIG = "last_preview_sig"
     const val KEY_HAS_SYNCED_DATA = "has_synced_data"
@@ -63,6 +63,8 @@ object WidgetHelper {
         val chipOnPrimary: Int,
         val chipSecondary: Int,
         val chipSuccess: Int,
+        val chipError: Int,
+        val chipTertiary: Int,
     )
 
     data class WidgetPalette(
@@ -85,6 +87,8 @@ object WidgetHelper {
         val successBg: Int,
         val onSuccess: Int,
         val success: Int,
+        val errorBg: Int,
+        val onError: Int,
         val track: Int,
         val trackOnPrimary: Int,
     )
@@ -116,6 +120,8 @@ object WidgetHelper {
 
     private fun resolveDrawables(paletteId: String, useDark: Boolean): WidgetDrawables {
         val chipSuccess = if (useDark) R.drawable.widget_chip_success_dark else R.drawable.widget_chip_success_light
+        val chipError = if (useDark) R.drawable.widget_chip_error_dark else R.drawable.widget_chip_error_light
+        val chipTertiary = if (useDark) R.drawable.widget_chip_tertiary_dark else R.drawable.widget_chip_tertiary_light
         return when (paletteId) {
             "system" -> if (useDark) {
                 WidgetDrawables(
@@ -124,6 +130,8 @@ object WidgetHelper {
                     R.drawable.widget_chip_system_on_primary_dark,
                     R.drawable.widget_chip_system_secondary_dark,
                     chipSuccess,
+                    chipError,
+                    chipTertiary,
                 )
             } else {
                 WidgetDrawables(
@@ -132,6 +140,8 @@ object WidgetHelper {
                     R.drawable.widget_chip_system_on_primary_light,
                     R.drawable.widget_chip_system_secondary_light,
                     chipSuccess,
+                    chipError,
+                    chipTertiary,
                 )
             }
             "iris" -> if (useDark) {
@@ -141,6 +151,8 @@ object WidgetHelper {
                     R.drawable.widget_chip_iris_on_primary_dark,
                     R.drawable.widget_chip_iris_secondary_dark,
                     chipSuccess,
+                    chipError,
+                    chipTertiary,
                 )
             } else {
                 WidgetDrawables(
@@ -149,6 +161,8 @@ object WidgetHelper {
                     R.drawable.widget_chip_iris_on_primary_light,
                     R.drawable.widget_chip_iris_secondary_light,
                     chipSuccess,
+                    chipError,
+                    chipTertiary,
                 )
             }
             "ocean" -> if (useDark) {
@@ -158,6 +172,8 @@ object WidgetHelper {
                     R.drawable.widget_chip_ocean_on_primary_dark,
                     R.drawable.widget_chip_ocean_secondary_dark,
                     chipSuccess,
+                    chipError,
+                    chipTertiary,
                 )
             } else {
                 WidgetDrawables(
@@ -166,6 +182,8 @@ object WidgetHelper {
                     R.drawable.widget_chip_ocean_on_primary_light,
                     R.drawable.widget_chip_ocean_secondary_light,
                     chipSuccess,
+                    chipError,
+                    chipTertiary,
                 )
             }
             "forest" -> if (useDark) {
@@ -175,6 +193,8 @@ object WidgetHelper {
                     R.drawable.widget_chip_forest_on_primary_dark,
                     R.drawable.widget_chip_forest_secondary_dark,
                     chipSuccess,
+                    chipError,
+                    chipTertiary,
                 )
             } else {
                 WidgetDrawables(
@@ -183,6 +203,8 @@ object WidgetHelper {
                     R.drawable.widget_chip_forest_on_primary_light,
                     R.drawable.widget_chip_forest_secondary_light,
                     chipSuccess,
+                    chipError,
+                    chipTertiary,
                 )
             }
             "terracotta" -> if (useDark) {
@@ -192,6 +214,8 @@ object WidgetHelper {
                     R.drawable.widget_chip_terracotta_on_primary_dark,
                     R.drawable.widget_chip_terracotta_secondary_dark,
                     chipSuccess,
+                    chipError,
+                    chipTertiary,
                 )
             } else {
                 WidgetDrawables(
@@ -200,6 +224,8 @@ object WidgetHelper {
                     R.drawable.widget_chip_terracotta_on_primary_light,
                     R.drawable.widget_chip_terracotta_secondary_light,
                     chipSuccess,
+                    chipError,
+                    chipTertiary,
                 )
             }
             "berry" -> if (useDark) {
@@ -209,6 +235,8 @@ object WidgetHelper {
                     R.drawable.widget_chip_berry_on_primary_dark,
                     R.drawable.widget_chip_berry_secondary_dark,
                     chipSuccess,
+                    chipError,
+                    chipTertiary,
                 )
             } else {
                 WidgetDrawables(
@@ -217,6 +245,8 @@ object WidgetHelper {
                     R.drawable.widget_chip_berry_on_primary_light,
                     R.drawable.widget_chip_berry_secondary_light,
                     chipSuccess,
+                    chipError,
+                    chipTertiary,
                 )
             }
             else -> if (useDark) {
@@ -226,6 +256,8 @@ object WidgetHelper {
                     R.drawable.widget_chip_ca_on_primary_dark,
                     R.drawable.widget_chip_ca_secondary_dark,
                     chipSuccess,
+                    chipError,
+                    chipTertiary,
                 )
             } else {
                 WidgetDrawables(
@@ -234,6 +266,8 @@ object WidgetHelper {
                     R.drawable.widget_chip_ca_on_primary_light,
                     R.drawable.widget_chip_ca_secondary_light,
                     chipSuccess,
+                    chipError,
+                    chipTertiary,
                 )
             }
         }
@@ -273,6 +307,8 @@ object WidgetHelper {
                 successBg = color(tCtx, R.color.widget_success_bg),
                 onSuccess = color(tCtx, R.color.widget_on_success),
                 success = color(tCtx, R.color.widget_success),
+                errorBg = color(tCtx, R.color.widget_error_bg),
+                onError = color(tCtx, R.color.widget_on_error),
                 track = color(tCtx, R.color.widget_sys_track),
                 trackOnPrimary = if (useDark) Color.argb(68, 255, 255, 255) else Color.argb(190, 255, 255, 255),
             )
@@ -298,6 +334,8 @@ object WidgetHelper {
             successBg = color(tCtx, R.color.widget_success_bg),
             onSuccess = color(tCtx, R.color.widget_on_success),
             success = color(tCtx, R.color.widget_success),
+            errorBg = color(tCtx, R.color.widget_error_bg),
+            onError = color(tCtx, R.color.widget_on_error),
             track = color(tCtx, R.color.widget_track),
             trackOnPrimary = color(tCtx, R.color.widget_track_on_primary),
         )
@@ -339,6 +377,8 @@ object WidgetHelper {
                 successBg = parse("successBg", fallback.successBg),
                 onSuccess = parse("onSuccess", fallback.onSuccess),
                 success = parse("success", fallback.success),
+                errorBg = fallback.errorBg,
+                onError = fallback.onError,
                 track = parse("track", fallback.track),
                 trackOnPrimary = parse("trackOnPrimary", fallback.trackOnPrimary),
             )
@@ -523,33 +563,62 @@ object WidgetHelper {
         val isCompleted = confirmedComplete ||
             daysLabel.equals("Completed", ignoreCase = true) ||
             daysLabel.equals("complete", ignoreCase = true)
+        val isEndedPending = !isCompleted && daysLabel.equals("ended", ignoreCase = true)
 
         val views = RemoteViews(context.packageName, R.layout.widget_articleship)
         applyBgResource(views, android.R.id.background, palette.drawables.bgPrimary)
-        applyBgResource(views, R.id.widget_elapsed, palette.drawables.chipOnPrimary)
+
+        when {
+            isCompleted -> {
+                applyBgResource(views, R.id.widget_elapsed, palette.drawables.chipSuccess)
+                views.setTextColor(R.id.widget_elapsed, palette.onSuccess)
+            }
+            isEndedPending -> {
+                applyBgResource(views, R.id.widget_elapsed, palette.drawables.chipTertiary)
+                views.setTextColor(R.id.widget_elapsed, palette.onTertiary)
+                statusText = "Confirm end"
+            }
+            else -> {
+                applyBgResource(views, R.id.widget_elapsed, palette.drawables.chipOnPrimary)
+                views.setTextColor(R.id.widget_elapsed, palette.onPrimary)
+            }
+        }
 
         views.setTextViewText(R.id.widget_eyebrow, "ARTICLESHIP")
         views.setTextColor(R.id.widget_eyebrow, palette.onPrimaryMuted)
         views.setTextViewText(R.id.widget_elapsed, statusText)
-        views.setTextColor(R.id.widget_elapsed, palette.onPrimary)
         views.setTextViewText(R.id.widget_firm, firm)
         views.setTextColor(R.id.widget_firm, palette.onPrimary)
         views.setTextViewText(R.id.widget_dates, dates)
         views.setTextColor(R.id.widget_dates, palette.onPrimaryMuted)
 
-        val badgeColor = blendOpaque(
-            Color.WHITE,
-            palette.bgPrimary,
-            if (palette.isDark) 0.14f else 0.72f
-        )
+        val badgeColor = when {
+            isCompleted -> palette.successBg
+            isEndedPending -> palette.bgTertiary
+            else -> blendOpaque(
+                Color.WHITE,
+                palette.bgPrimary,
+                if (palette.isDark) 0.16f else 0.72f
+            )
+        }
+        val badgeTextColor = when {
+            isCompleted -> palette.onSuccess
+            isEndedPending -> palette.onTertiary
+            else -> palette.onPrimary
+        }
+        val badgeSubColor = when {
+            isCompleted -> palette.onSuccess
+            isEndedPending -> palette.onTertiary
+            else -> palette.onPrimaryMuted
+        }
         views.setImageViewBitmap(
             R.id.widget_days_badge_bg,
-            renderExpressivePillBitmap(164, 96, badgeColor)
+            renderExpressivePillBitmap(164, 104, badgeColor)
         )
         views.setTextViewText(R.id.widget_days_value, daysValue.toString())
-        views.setTextColor(R.id.widget_days_value, palette.onPrimary)
+        views.setTextColor(R.id.widget_days_value, badgeTextColor)
         views.setTextViewText(R.id.widget_days_label, daysLabel)
-        views.setTextColor(R.id.widget_days_label, palette.onPrimaryMuted)
+        views.setTextColor(R.id.widget_days_label, badgeSubColor)
 
         views.setTextColor(R.id.widget_milestone_start, palette.onPrimary)
         views.setTextColor(
@@ -570,10 +639,10 @@ object WidgetHelper {
         )
         views.setTextColor(R.id.widget_days_ratio, palette.onPrimaryMuted)
 
-        val barWidthPx = ((widgetWidthDp - 28).coerceIn(180, 480) * 2)
+        val barWidthPx = ((widgetWidthDp - 32).coerceIn(180, 360) * 2).coerceAtMost(720)
         views.setImageViewBitmap(
             R.id.widget_progress_img,
-            renderMilestoneBarBitmap(palette, progressPct, isCompleted, barWidthPx, 20)
+            renderMilestoneBarBitmap(palette, progressPct, isCompleted, barWidthPx, 24)
         )
 
         if (!isPreview) {
@@ -618,11 +687,18 @@ object WidgetHelper {
         val views = RemoteViews(context.packageName, R.layout.widget_exam_countdown)
         applyBgResource(views, android.R.id.background, palette.drawables.bgPrimary)
 
-        val badgeColor = blendOpaque(
-            Color.WHITE,
-            palette.bgPrimary,
-            if (palette.isDark) 0.16f else 0.76f
-        )
+        val isSprint = hasSession && !ended && daysLeft in 0..14
+        val badgeColor = if (isSprint) {
+            palette.bgTertiary
+        } else {
+            blendOpaque(
+                Color.WHITE,
+                palette.bgPrimary,
+                if (palette.isDark) 0.16f else 0.76f
+            )
+        }
+        val badgeTextColor = if (isSprint) palette.onTertiary else palette.onPrimary
+        val badgeSubColor = if (isSprint) palette.onTertiary else palette.onPrimaryMuted
         views.setImageViewBitmap(
             R.id.exam_badge_shape,
             renderExpressiveCookieBitmap(120, badgeColor, lobes = 8, amplitude = 0.065f)
@@ -631,8 +707,8 @@ object WidgetHelper {
         views.setTextColor(R.id.exam_eyebrow, palette.onPrimaryMuted)
         views.setTextColor(R.id.exam_name, palette.onPrimary)
         views.setTextColor(R.id.exam_meta, palette.onPrimaryMuted)
-        views.setTextColor(R.id.exam_days_value, palette.onPrimary)
-        views.setTextColor(R.id.exam_days_label, palette.onPrimaryMuted)
+        views.setTextColor(R.id.exam_days_value, badgeTextColor)
+        views.setTextColor(R.id.exam_days_label, badgeSubColor)
 
         if (!hasSession) {
             views.setTextViewText(R.id.exam_eyebrow, "NEXT EXAM")
@@ -643,7 +719,12 @@ object WidgetHelper {
         } else {
             views.setTextViewText(
                 R.id.exam_eyebrow,
-                if (ended) "LATEST EXAM" else "NEXT EXAM"
+                when {
+                    ended -> "PAST SITTING"
+                    daysLeft <= 0 -> "EXAM DAY"
+                    isSprint -> "FINAL SPRINT"
+                    else -> "NEXT EXAM"
+                }
             )
             views.setTextViewText(R.id.exam_name, name.ifBlank { "Upcoming Sitting" })
             val papersStr = if (targetCount == 1) "1 paper" else "$targetCount papers"
@@ -656,7 +737,7 @@ object WidgetHelper {
                 }
                 daysLeft <= 0 -> {
                     views.setTextViewText(R.id.exam_days_value, "Now")
-                    views.setTextViewText(R.id.exam_days_label, "exam")
+                    views.setTextViewText(R.id.exam_days_label, "today")
                 }
                 daysLeft == 1 -> {
                     views.setTextViewText(R.id.exam_days_value, "1")
@@ -723,11 +804,16 @@ object WidgetHelper {
 
         val views = RemoteViews(context.packageName, R.layout.widget_study_rhythm)
         applyBgResource(views, android.R.id.background, palette.drawables.bgSurface)
-        applyBgResource(views, R.id.rhythm_streak_pill, palette.drawables.chipSecondary)
+        if (streak >= 7) {
+            applyBgResource(views, R.id.rhythm_streak_pill, palette.drawables.chipSuccess)
+            views.setTextColor(R.id.rhythm_streak_pill, palette.onSuccess)
+        } else {
+            applyBgResource(views, R.id.rhythm_streak_pill, palette.drawables.chipSecondary)
+            views.setTextColor(R.id.rhythm_streak_pill, palette.onSecondary)
+        }
 
         views.setTextColor(R.id.rhythm_eyebrow, palette.onSurfaceMuted)
         views.setTextColor(R.id.rhythm_today_value, palette.onSurface)
-        views.setTextColor(R.id.rhythm_streak_pill, palette.onSecondary)
         views.setTextColor(R.id.rhythm_week_total, palette.onSurface)
         views.setTextColor(R.id.rhythm_active_days, palette.onSurfaceMuted)
 
@@ -736,8 +822,8 @@ object WidgetHelper {
         views.setTextViewText(R.id.rhythm_week_total, "7d: ${formatDuration(weekMins)}")
         views.setTextViewText(R.id.rhythm_active_days, "$activeDays/7 active")
 
-        val chartWidthPx = ((widgetWidthDp - 28).coerceIn(180, 440) * 2)
-        val chartHeightPx = ((widgetHeightDp - 58).coerceIn(48, 136) * 2)
+        val chartWidthPx = ((widgetWidthDp - 32).coerceIn(180, 360) * 2).coerceAtMost(720)
+        val chartHeightPx = ((widgetHeightDp - 72).coerceIn(56, 150) * 2).coerceAtMost(300)
         views.setImageViewBitmap(
             R.id.rhythm_chart_img,
             renderCapsuleChartBitmap(palette, points, chartWidthPx, chartHeightPx)
@@ -780,8 +866,16 @@ object WidgetHelper {
         val views = RemoteViews(context.packageName, R.layout.widget_papers_progress)
         applyBgResource(views, android.R.id.background, palette.drawables.bgSurface)
 
+        val overallRatio = (passed.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+        val overallPct = Math.round(overallRatio * 100f)
+        val remaining = (total - passed).coerceAtLeast(0)
+
         views.setTextViewText(R.id.papers_count_value, "$passed/$total")
         views.setTextColor(R.id.papers_count_value, palette.onSurface)
+        views.setTextViewText(
+            R.id.papers_passed_label,
+            if (passed >= total) "cleared" else "passed"
+        )
         views.setTextColor(R.id.papers_passed_label, palette.onSurfaceMuted)
         views.setTextColor(R.id.papers_title, palette.onSurface)
         views.setTextColor(R.id.papers_label_cert, palette.onSurfaceMuted)
@@ -793,6 +887,15 @@ object WidgetHelper {
         views.setTextColor(R.id.papers_val_prof, palette.onSurface)
         views.setTextViewText(R.id.papers_val_adv, "$advDone/$advTotal")
         views.setTextColor(R.id.papers_val_adv, palette.onSurface)
+        views.setTextViewText(
+            R.id.papers_footer_summary,
+            if (remaining == 0) {
+                "100% complete · All $total cleared"
+            } else {
+                "$overallPct% complete · $remaining remaining"
+            }
+        )
+        views.setTextColor(R.id.papers_footer_summary, palette.onSurfaceMuted)
 
         if (passed >= total || failures == 0) {
             views.setTextViewText(
@@ -806,27 +909,26 @@ object WidgetHelper {
                 R.id.papers_status_pill,
                 if (failures == 1) "1 retake" else "$failures retakes"
             )
-            applyBgResource(views, R.id.papers_status_pill, palette.drawables.chipOnPrimary)
-            views.setTextColor(R.id.papers_status_pill, palette.onPrimary)
+            applyBgResource(views, R.id.papers_status_pill, palette.drawables.chipError)
+            views.setTextColor(R.id.papers_status_pill, palette.onError)
         }
 
-        val levelBarWidthPx = ((widgetWidthDp - 122).coerceIn(120, 320) * 2)
-        val overallRatio = (passed.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+        val levelBarWidthPx = ((widgetWidthDp - 132).coerceIn(120, 280) * 2).coerceAtMost(560)
         views.setImageViewBitmap(
             R.id.papers_ring_img,
             renderRingBitmap(palette, overallRatio, passed >= total)
         )
         views.setImageViewBitmap(
             R.id.papers_bar_cert,
-            renderLevelBarBitmap(palette, certDone.toFloat() / certTotal.toFloat(), certDone >= certTotal, levelBarWidthPx, 12)
+            renderLevelBarBitmap(palette, certDone.toFloat() / certTotal.toFloat(), certDone >= certTotal, levelBarWidthPx, 14)
         )
         views.setImageViewBitmap(
             R.id.papers_bar_prof,
-            renderLevelBarBitmap(palette, profDone.toFloat() / profTotal.toFloat(), profDone >= profTotal, levelBarWidthPx, 12)
+            renderLevelBarBitmap(palette, profDone.toFloat() / profTotal.toFloat(), profDone >= profTotal, levelBarWidthPx, 14)
         )
         views.setImageViewBitmap(
             R.id.papers_bar_adv,
-            renderLevelBarBitmap(palette, advDone.toFloat() / advTotal.toFloat(), advDone >= advTotal, levelBarWidthPx, 12)
+            renderLevelBarBitmap(palette, advDone.toFloat() / advTotal.toFloat(), advDone >= advTotal, levelBarWidthPx, 14)
         )
 
         if (!isPreview) {
@@ -848,7 +950,21 @@ object WidgetHelper {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val palette = resolvePalette(context)
             val hasData = prefs.getBoolean(KEY_HAS_SYNCED_DATA, false)
-            val sig = "${palette.id}_${palette.isDark}_${hasData}_${prefs.getInt("papers_passed", 0)}_${prefs.getInt("rhythm_todayMins", 0)}_${prefs.getInt("exam_daysLeft", 0)}_${LocalDate.now()}"
+            val sig = listOf(
+                palette.id,
+                palette.isDark,
+                hasData,
+                prefs.getString("firm", ""),
+                prefs.getBoolean("art_confirmedComplete", false),
+                prefs.getString("exam_name", ""),
+                prefs.getInt("exam_daysLeft", 0),
+                prefs.getInt("exam_targetCount", 0),
+                prefs.getInt("rhythm_todayMins", 0),
+                prefs.getInt("rhythm_streak", 0),
+                prefs.getInt("papers_passed", 0),
+                prefs.getInt("papers_failures", 0),
+                LocalDate.now(),
+            ).joinToString("_")
             val lastPush = prefs.getLong(KEY_LAST_PREVIEW_PUSH_MS, 0L)
             val lastSig = prefs.getString(KEY_LAST_PREVIEW_SIG, "") ?: ""
             val now = System.currentTimeMillis()
@@ -861,10 +977,10 @@ object WidgetHelper {
 
             var anyAccepted = false
             val targets = listOf(
-                ArticleshipWidgetProvider::class.java to { buildArticleshipViews(context, isPreview = true, widgetWidthDp = 320) },
+                ArticleshipWidgetProvider::class.java to { buildArticleshipViews(context, isPreview = true, widgetWidthDp = 360) },
                 ExamCountdownWidgetProvider::class.java to { buildExamCountdownViews(context, isPreview = true) },
-                StudyRhythmWidgetProvider::class.java to { buildStudyRhythmViews(context, isPreview = true, widgetWidthDp = 320, widgetHeightDp = 122) },
-                PapersProgressWidgetProvider::class.java to { buildPapersProgressViews(context, isPreview = true, widgetWidthDp = 320) },
+                StudyRhythmWidgetProvider::class.java to { buildStudyRhythmViews(context, isPreview = true, widgetWidthDp = 360, widgetHeightDp = 165) },
+                PapersProgressWidgetProvider::class.java to { buildPapersProgressViews(context, isPreview = true, widgetWidthDp = 360) },
             )
             for ((cls, builder) in targets) {
                 try {
@@ -1041,8 +1157,8 @@ object WidgetHelper {
         ratio: Float,
         allComplete: Boolean
     ): Bitmap {
-        val size = 168
-        val stroke = 16f
+        val size = 172
+        val stroke = 17f
         val inset = stroke / 2f + 4f
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)

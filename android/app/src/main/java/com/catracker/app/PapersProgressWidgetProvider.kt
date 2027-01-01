@@ -65,7 +65,7 @@ class PapersProgressWidgetProvider : AppWidgetProvider() {
             widgetId: Int
         ) {
             try {
-                val (wDp, _) = WidgetHelper.getWidgetSizeDp(context, manager, widgetId, 320, 118)
+                val (wDp, _) = WidgetHelper.getWidgetSizeDp(context, manager, widgetId, 360, 165)
                 val views = WidgetHelper.buildPapersProgressViews(
                     context = context,
                     isPreview = false,

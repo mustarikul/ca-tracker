@@ -28,6 +28,8 @@
     <color name="widget_success_bg">#B5F0D0</color>
     <color name="widget_on_success">#002113</color>
     <color name="widget_success">#1E6B4C</color>
+    <color name="widget_error_bg">#FFDAD6</color>
+    <color name="widget_on_error">#410004</color>
     <color name="widget_track">#E3D2D0</color>
     <color name="widget_track_on_primary">#F5ECEA</color>
 
